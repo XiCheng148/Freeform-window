@@ -1,8 +1,7 @@
 package app.freeformwindow.sidebar;
 interface ILauncher {
-    String control(String action) = 0;
-    int[] focusedFrame() = 1;
-    String applyBounds(int id, in int[] geometry, boolean settled) = 2;
-    String open(String component) = 3;
+    String openVirtual(int displayId, String component) = 4;
+    oneway void touchVirtual(int displayId, int action, float x, float y, long down, long time) = 5;
+    oneway void forgetVirtual(int displayId) = 6;
     void destroy() = 16777114;
 }

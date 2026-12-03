@@ -92,6 +92,12 @@ final class AppPicker extends LinearLayout {
         });
     }
 
+    void onSearchFocusChanged(Runnable callback) {
+        search.setOnFocusChangeListener((view, focused) -> callback.run());
+    }
+
+    boolean isSearching() { return search.hasFocus(); }
+
     void prepare() {
         entries.clear();
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);

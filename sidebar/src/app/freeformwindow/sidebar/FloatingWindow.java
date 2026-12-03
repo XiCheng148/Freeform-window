@@ -1,0 +1,309 @@
+package app.freeformwindow.sidebar;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.SurfaceTexture;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.os.Build;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.TextureView;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** Own-content-only display: no capture or overlay of the physical status bar. */
+final class FloatingWindow {
+    interface Host {
+        void start(int displayId, String app);
+        void touch(int displayId, int action, float x, float y, long down, long time);
+        void closed(int displayId);
+        void error(String message);
+        Rect screen();
+    }
+    private final Context context;
+    private final WindowManager wm;
+    private final Host host;
+    private FrameLayout root;
+    private WindowManager.LayoutParams params;
+    private TextureView content;
+    private VirtualDisplay display;
+    private Surface surface;
+    private Rect frame, previous;
+    private String target;
+    private boolean minimized, suppressed, closing;
+    private boolean touchDown;
+    private WindowDrag dragGesture;
+    private long lastMove;
+    private int bufferW, bufferH;
+    private int title, edge;
+
+    FloatingWindow(Context context, WindowManager wm, Host host) {
+        this.context = context; this.wm = wm; this.host = host;
+    }
+    boolean exists() { return root != null; }
+    int id() { return display == null ? -1 : display.getDisplay().getDisplayId(); }
+    boolean minimized() { return minimized; }
+
+    void open(String component) {
+        close();
+        target = component;
+        Rect safe = workspace();
+        int height = Math.min(safe.height(), Math.max(dp(220), safe.height() * 70 / 100));
+        int width = Math.min(safe.width(), Math.max(dp(190), height * 80 / 100));
+        frame = new Rect(safe.centerX() - width / 2, safe.centerY() - height / 2,
+                safe.centerX() - width / 2 + width, safe.centerY() - height / 2 + height);
+        root = new FrameLayout(context);
+        title = dp(42);
+        edge = dp(12);
+        content = new TextureView(context);
+        root.addView(content);
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(0xf0222b3d);
+        fill.setCornerRadius(dp(8));
+        row.setBackground(fill);
+        TextView grip = text("⠿", "拖曳小窗");
+        grip.setOnTouchListener(gesture(0));
+        row.addView(grip, new LinearLayout.LayoutParams(0, -1, 1));
+        button(row,"−","最小化",this::minimize);
+        button(row,"□","最大化或還原",this::maximize);
+        button(row,"×","關閉小窗",this::close);
+        FrameLayout.LayoutParams bar = new FrameLayout.LayoutParams(-1, title - dp(8));
+        bar.leftMargin = edge; bar.rightMargin = edge;
+        root.addView(row, bar);
+        for (int g : new int[]{1,2,4,8,3,6,9,12}) {
+            View hit = new View(context);
+            hit.setTag(g);
+            hit.setContentDescription("拖曳邊框以調整大小");
+            hit.setOnTouchListener(gesture(g));
+            root.addView(hit);
+        }
+        params = new WindowManager.LayoutParams(1,1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL |
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        if (Build.VERSION.SDK_INT >= 30) params.setFitInsetsTypes(0);
+        params.setTitle("Freeform window private display");
+        content.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override public void onSurfaceTextureAvailable(SurfaceTexture texture, int w, int h) {
+                startDisplay(texture);
+            }
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {}
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
+                releaseDisplay();
+                return true;
+            }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {}
+        });
+        content.setOnTouchListener(this::forward);
+        updateLayout();
+        try { wm.addView(root, params); }
+        catch (RuntimeException ex) { close(); host.error("無法顯示小窗"); }
+    }
+
+    private void startDisplay(SurfaceTexture texture) {
+        if (root == null || closing) return;
+        try {
+            bufferW = frame.width(); bufferH = frame.height();
+            texture.setDefaultBufferSize(bufferW, bufferH);
+            surface = new Surface(texture);
+            display = context.getSystemService(DisplayManager.class).createVirtualDisplay(
+                    "Freeform window private display", bufferW, bufferH, fitDpi(), surface,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+            if (display == null) throw new IllegalStateException("No virtual display");
+            host.start(id(), target);
+        } catch (RuntimeException ex) {
+            close();
+            host.error("此系統無法建立小窗");
+        }
+    }
+
+    private boolean forward(View view, MotionEvent event) {
+        if (id() < 0 || minimized || suppressed) return true;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            touchDown = true;
+            lastMove = 0;
+        } else if (!touchDown) {
+            return true;
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) return true;
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (event.getEventTime() - lastMove < 16) return true;
+            lastMove = event.getEventTime();
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) touchDown = false;
+        float x = event.getX() * bufferW / Math.max(1, view.getWidth());
+        float y = event.getY() * bufferH / Math.max(1, view.getHeight());
+        host.touch(id(),action,x,y,event.getDownTime(),event.getEventTime());
+        return true;
+    }
+
+    void close() {
+        if (root == null || closing) return;
+        closing = true;
+        cancelGesture();
+        cancelTouch();
+        releaseDisplay();
+        if (root.isAttachedToWindow()) wm.removeViewImmediate(root);
+        root = null; content = null; params = null; frame = null; previous = null;
+        minimized = false; suppressed = false; closing = false;
+    }
+
+    private void releaseDisplay() {
+        if (display != null) {
+            int id = id();
+            display.release();
+            display = null;
+            host.closed(id);
+        }
+        if (surface != null) { surface.release(); surface = null; }
+    }
+
+    private void cancelTouch() {
+        if (touchDown && id() > 0) {
+            long now = SystemClock.uptimeMillis();
+            host.touch(id(), MotionEvent.ACTION_CANCEL, 0, 0, now, now);
+        }
+        touchDown = false;
+    }
+
+    void suppress(boolean value) { suppressed = value; if (value) { cancelGesture(); cancelTouch(); } showState(); }
+    void minimize() { if (exists()) { minimized = true; cancelGesture(); cancelTouch(); showState(); } }
+    void restore() { if (exists()) { minimized = false; showState(); } }
+
+    private void showState() {
+        if (root == null || params == null) return;
+        if (minimized) {
+            params.alpha = 0;
+            params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        } else {
+            params.alpha = 1;
+            if (suppressed) params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            else params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        }
+        if (root.isAttachedToWindow()) wm.updateViewLayout(root, params);
+    }
+
+    void maximize() {
+        if (!exists()) return;
+        if (previous == null) { previous = new Rect(frame); frame = workspace(); }
+        else { frame = previous; previous = null; }
+        updateLayout();
+        settleDisplay();
+    }
+
+    void reflow() {
+        if (!exists()) return;
+        cancelGesture();
+        Rect safe = workspace();
+        int[] geometry = NativeGeometry.transform(array(frame), array(safe), 0,0,0,
+                safe.centerX(),safe.centerY(),displayDpi(),false);
+        frame = rectangle(geometry);
+        previous = null;
+        updateLayout();
+        settleDisplay();
+    }
+
+    private void settleDisplay() {
+        if (display == null || content == null || content.getSurfaceTexture() == null) return;
+        int w = frame.width(), h = frame.height();
+        if (w == bufferW && h == bufferH) return;
+        try {
+            content.getSurfaceTexture().setDefaultBufferSize(w,h);
+            display.resize(w,h,fitDpi());
+            bufferW=w; bufferH=h;
+        } catch (RuntimeException ex) { host.error("系統未接受小窗的新尺寸"); }
+    }
+
+    private int fitDpi() {
+        Rect safe = workspace();
+        return NativeGeometry.transform(array(frame),array(safe),0,0,0,
+                safe.centerX(),safe.centerY(),displayDpi(),false)[4];
+    }
+    private int displayDpi() { return context.getResources().getDisplayMetrics().densityDpi; }
+    private int dp(int n) { return Math.round(n * context.getResources().getDisplayMetrics().density); }
+    private Rect workspace() {
+        Rect r = host.screen();
+        r.set(r.left + dp(12),r.top + dp(44),r.right-dp(12),r.bottom-dp(12));
+        return r;
+    }
+    private static int[] array(Rect r) { return new int[]{r.left,r.top,r.right,r.bottom}; }
+    private static Rect rectangle(int[] r) { return new Rect(r[0],r[1],r[2],r[3]); }
+
+    private void updateLayout() {
+        int w = frame.width(), h = frame.height();
+        params.x = frame.left - edge; params.y = frame.top - title;
+        params.width = w + edge*2; params.height = h + title + edge;
+        place(content,w,h,edge,title);
+        for (int i=2;i<root.getChildCount();i++) {
+            View view=root.getChildAt(i);
+            int g=(Integer)view.getTag();
+            boolean left=(g&1)!=0, top=(g&2)!=0, right=(g&4)!=0, bottom=(g&8)!=0;
+            int topEdge = dp(7);
+            if ((left||right) && (top||bottom))
+                place(view,edge,edge,left?0:w+edge, top?title-edge:title+h);
+            else if (left||right)
+                place(view,edge,h,left?0:w+edge,title);
+            else
+                place(view,w,bottom?edge:topEdge,edge,top?title-topEdge:title+h);
+        }
+        if(root.isAttachedToWindow()) wm.updateViewLayout(root, params);
+    }
+
+    private void place(View view, int w,int h,int x,int y) {
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(w,h);
+        p.leftMargin=x; p.topMargin=y;
+        view.setLayoutParams(p);
+    }
+
+    private TextView text(String glyph, String description) {
+        TextView view=new TextView(context);
+        view.setText(glyph);view.setTextColor(Color.WHITE);view.setTextSize(15);
+        view.setContentDescription(description);view.setGravity(Gravity.CENTER);
+        return view;
+    }
+
+    private void button(LinearLayout bar,String symbol,String label,Runnable action) {
+        TextView b=text(symbol,label);
+        b.setOnClickListener(v->action.run());
+        bar.addView(b,new LinearLayout.LayoutParams(dp(34),-1));
+    }
+
+    private void cancelGesture() {
+        if (dragGesture != null) dragGesture.abort();
+    }
+
+    private WindowDrag gesture(int grip) {
+        return new WindowDrag(grip, new WindowDrag.Target() {
+            @Override public Rect frame() { return frame; }
+            @Override public Rect workspace() { return FloatingWindow.this.workspace(); }
+            @Override public boolean begin(WindowDrag gesture) {
+                if (dragGesture != null || minimized || suppressed) return false;
+                dragGesture = gesture;
+                return true;
+            }
+            @Override public void update(int[] bounds, WindowDrag.Phase phase) {
+                if (root == null) return;
+                frame = rectangle(bounds);
+                if (phase != WindowDrag.Phase.CANCEL) previous = null;
+                updateLayout();
+                if (phase == WindowDrag.Phase.RELEASE) settleDisplay();
+            }
+            @Override public void end(WindowDrag gesture) {
+                if (dragGesture == gesture) dragGesture = null;
+            }
+        });
+    }
+}

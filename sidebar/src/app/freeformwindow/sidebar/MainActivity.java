@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
         text(content, "Freeform window", 31, Color.WHITE);
         text(content, "側邊小窗", 22, 0xffb6cbff);
-        text(content, "點右側小標籤選擇 App，或將目前畫面縮成小窗。拖曳小窗標題列可移動，拖曳角落可調整大小。", 16, 0xffd0d6e4);
+        text(content, "點右側小標籤選擇 App。拖曳小窗上方的六點可移動，拖曳外側的邊或角落可調整大小。", 16, 0xffd0d6e4);
         status = text(content, "", 16, 0xffd0d6e4);
         button(content, "允許顯示在其他 App 上層", () -> {
             if (Settings.canDrawOverlays(this)) return;

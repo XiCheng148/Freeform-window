@@ -15,4 +15,21 @@ int main() {
     assert(narrow.frame.r > narrow.frame.l && narrow.dpi <= move.dpi);
     const auto tiny = transform(start, {12, 20, 140, 180}, 100, 100, Move, 140, 180, 410, true);
     assert(tiny.frame.l >= 12 && tiny.frame.r <= 140 && tiny.frame.t >= 20 && tiny.frame.b <= 180);
+    // The frame follows while dragging; only release applies corner snap.
+    const Rect landscape{160, 180, 2740, 1190};
+    const Rect portraitTask{540, 250, 1140, 950};
+    const auto liveCorner = transform(portraitTask, landscape, 2200, 1150, Move, 2730, 1180, 400, false);
+    assert(liveCorner.frame.r - liveCorner.frame.l == 600);
+    assert(liveCorner.frame.b - liveCorner.frame.t == 700);
+    const auto fromEdge = transform(liveCorner.frame, landscape, -29, -14, Move, 2701, 1166, 400, false);
+    assert(fromEdge.frame.l == liveCorner.frame.l - 29);
+    assert(fromEdge.frame.t == liveCorner.frame.t - 14);
+    const auto dropped = transform(liveCorner.frame, landscape, 0, 0, Move, 2730, 1180, 400, true);
+    assert(dropped.frame.r == 2720 && dropped.frame.b == 1170);
+    assert(dropped.frame.b - dropped.frame.t < liveCorner.frame.b - liveCorner.frame.t);
+    // Other axes and the opposite edge remain anchored.
+    const auto left = transform(portraitTask, landscape, -45, 60, Left, 0, 0, 400, false);
+    assert(left.frame.l == 495 && left.frame.r == 1140 && left.frame.t == 250 && left.frame.b == 950);
+    const auto top = transform(portraitTask, landscape, 80, -35, Top, 0, 0, 400, false);
+    assert(top.frame.t == 215 && top.frame.b == 950 && top.frame.l == 540 && top.frame.r == 1140);
 }
