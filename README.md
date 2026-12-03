@@ -1,35 +1,37 @@
 # Freeform window
 
-用 Android 原生 Freeform 模式打开可缩放的小窗。已 Root 的 PixelOS 用同一个 Magisk / KernelSU 模块；未 Root 的 Pixel 走 Shizuku 无线调试。两条路径共用一个控制脚本，不注入 SystemUI，不改系统分区。
+在相容的 Android 裝置上，用原生 Freeform 模式開啟可移動、可調整大小的浮動視窗（小窗）。已取得 Root 權限的 PixelOS 裝置使用 Magisk／KernelSU 模組；未 Root 的 Pixel 手機則透過 Shizuku 啟用。
 
-## PixelOS：Magisk / KernelSU
+## PixelOS：安裝 Magisk／KernelSU 模組
 
-1. 在管理器的「模块」里从本地安装 `dist/Freeform-window-v0.1.0-Magisk-KernelSU.zip`，然后重启。无需 LSPosed、Zygisk 或挂载元模块。不要从 Recovery 刷入。
-2. 模块在系统开机完成后开启 freeform 设置。支持模块操作按钮的管理器可查看状态；也可在 Root 终端测试：
+1. 在 Magisk 或 KernelSU 管理程式的「模組」頁面，從本機安裝 [模組 ZIP](dist/Freeform-window-v0.1.0-Magisk-KernelSU.zip)，再重新啟動。不需要 LSPosed、Zygisk 或掛載用的 metamodule，也不要透過 Recovery 刷入。
+2. 模組會在開機完成後啟用 Freeform 設定。若管理程式有模組操作按鈕，可用它查看狀態；也可以在終端機用「設定」應用程式測試：
    ```sh
    su
    sh /data/adb/modules/freeform_window/freeform.sh status
    sh /data/adb/modules/freeform_window/freeform.sh launch com.android.settings
    ```
-3. **停用或卸载前先恢复设置**：启动完成后，在 Root 终端运行 `sh /data/adb/modules/freeform_window/freeform.sh restore`，随后在管理器停用或卸载，再重启。只停用或卸载不会撤销已写入的全局设置。
+3. **停用或解除安裝前，請先還原設定。** 開機完成後，以 Root 權限執行 `sh /data/adb/modules/freeform_window/freeform.sh restore`，接著在管理程式停用或解除安裝模組，再重新啟動。只停用或解除安裝，不會還原已寫入的全域設定。
 
-## 原厂 Pixel：无需 Root，使用 Shizuku
+## 原廠 Pixel：透過 Shizuku 啟用（不需 Root）
 
-1. 在开发者选项打开无线调试，按 [Shizuku 官方指南](https://shizuku.rikka.app/guide/setup/)配对并启动服务（Android 11+）。在 Shizuku 的「在终端应用中使用 Shizuku」里导出并配置官方 `rish`，然后从终端运行并授权。重启后如需再次从终端操作，先重新启动 Shizuku。
-2. 解压 `dist/Freeform-window-v0.1.0-Shizuku.zip`，把 `freeform.sh` 放到手机的 Download 目录。如果脚本位于其他目录，下面的路径也要改。**下列命令在 rish 内执行**：
+1. 在開發人員選項開啟「無線偵錯」，依照 [Shizuku 官方說明](https://shizuku.rikka.app/guide/setup/)配對並啟動服務（Android 11 以上）。在 Shizuku 裡匯出並設定供終端機使用的 `rish`，再從終端機執行並授權。手機重新啟動後，若要再次使用 `rish`，請先啟動 Shizuku。
+2. 解壓縮 [Shizuku 腳本 ZIP](dist/Freeform-window-v0.1.0-Shizuku.zip)，將 `freeform.sh` 放進手機的 Download 資料夾。**在 `rish` 內**執行以下指令；若檔案放在其他位置，請調整路徑：
    ```sh
    sh /sdcard/Download/freeform.sh enable
    sh /sdcard/Download/freeform.sh status
    sh /sdcard/Download/freeform.sh launch com.android.settings
    ```
-3. 试完要恢复：在同一个 rish 环境运行 `sh /sdcard/Download/freeform.sh restore`。
+3. 要還原原本的設定，請在同一個 `rish` 環境執行 `sh /sdcard/Download/freeform.sh restore`。
 
-## 如何确认真的开了小窗
+## 確認小窗是否生效
 
-成功的标志是应用出现在可移动、可缩放的独立窗口里。脚本读到 `enable_freeform_support=1` 或 `am start` 返回成功，只说明设置/启动请求已提交，不代表实际窗口模式。测试前可先从最近任务中划掉目标应用，以免复用现有全屏任务。如果仍是全屏，重启后重试；若仍不行，该 ROM 或应用可能限制 Freeform。本项目不会为最近任务添加系统级「小窗」按钮，也不强制所有应用可缩放。
+以「設定」是否出現在可移動、可調整大小的獨立視窗為準。`enable_freeform_support=1` 只表示系統設定已開啟，`am start` 成功也只表示系統接受啟動要求。測試前可先從最近使用的應用程式清單滑掉測試目標，避免沿用已開啟的全螢幕視窗。若仍以全螢幕開啟，可重新啟動後再試；若問題持續，該系統版本或應用程式可能限制 Freeform。
 
-## 构建
+本專案不會在最近使用的應用程式清單新增「小窗」按鈕，也不會強制所有應用程式支援調整視窗大小。目前尚未在 PixelOS 或原廠 Pixel 實機驗證。
 
-运行 `python build.py`，生成两个 ZIP。无 Android SDK 依赖；Shizuku ZIP 是终端脚本包，不是 APK。当前版本需在目标 PixelOS / Pixel 上验收实际窗口效果。
+## 建置
 
-参考：[AOSP Freeform 设置实现](https://android.googlesource.com/platform/frameworks/base/+/a42e14ce6379/services/core/java/com/android/server/wm/ActivityTaskManagerService.java)、[Magisk 模块指南](https://topjohnwu.github.io/Magisk/guides.html)、[KernelSU 模块指南](https://kernelsu.org/guide/module.html)。
+使用 Python 3.9 以上版本執行 `python build.py`，即可在 `dist` 產生兩個 ZIP。不需要 Android SDK；Shizuku 版本是終端機腳本，不是 APK。
+
+參考：[AOSP Freeform 設定實作](https://android.googlesource.com/platform/frameworks/base/+/a42e14ce6379/services/core/java/com/android/server/wm/ActivityTaskManagerService.java)、[Magisk 模組指南](https://topjohnwu.github.io/Magisk/guides.html)、[KernelSU 模組指南](https://kernelsu.org/guide/module.html)。

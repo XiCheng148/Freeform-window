@@ -1,4 +1,4 @@
-"""Package both Freeform window distributions; requires Python 3.9+."""
+"""封裝 Freeform window 的兩個版本，需要 Python 3.9 以上版本。"""
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
@@ -11,14 +11,14 @@ def pack(name, names):
         for filename in names:
             data = (MODULE / filename).read_bytes()
             if b"\r" in data or data.startswith(b"\xef\xbb\xbf"):
-                raise ValueError(f"{filename}: use LF and UTF-8 without BOM")
+                raise ValueError(f"{filename}: 請使用 LF 換行與不含 BOM 的 UTF-8 編碼")
             entry = ZipInfo(filename)
             entry.create_system = 3
             entry.external_attr = (0o100755 if filename.endswith(".sh") else 0o100644) << 16
             archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
     with ZipFile(OUT / name) as archive:
         if archive.namelist() != names or archive.testzip() is not None:
-            raise RuntimeError(f"{name}: invalid archive")
+            raise RuntimeError(f"{name}: ZIP 封裝內容有誤")
     print(OUT / name)
 
 if __name__ == "__main__":

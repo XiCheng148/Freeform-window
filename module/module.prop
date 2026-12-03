@@ -3,4 +3,4 @@ name=Freeform window
 version=v0.1.0
 versionCode=1
 author=Freeform window
-description=Enables Android native freeform windows on compatible PixelOS builds. No system mounts or Zygisk.
+description=在相容的 PixelOS 版本啟用 Android 原生小窗。不需掛載系統分割區，也不需 Zygisk。
