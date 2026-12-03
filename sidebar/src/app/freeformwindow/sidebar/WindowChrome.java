@@ -141,8 +141,8 @@ final class WindowChrome {
     }
 
     private View corner(int index) {
-        TextView h = label(new String[]{"", "◤", "◥", "◣", "◢"}[index], "拖曳角落調整視窗大小", 13);
-        h.setBackground(tint(0xcf222b3d));
+        View h = new View(context);
+        h.setContentDescription("拖曳角落調整視窗大小");
         h.setOnTouchListener(new Drag(grips[index]));
         return h;
     }

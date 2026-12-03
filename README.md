@@ -2,9 +2,9 @@
 
 在相容的 Android 裝置上，用原生 Freeform 模式開啟可移動、可調整大小的浮動視窗（小窗）。已取得 Root 權限的 PixelOS 裝置使用 Magisk／KernelSU 模組；未 Root 的 Pixel 手機則透過 Shizuku 啟用。
 
-## 側邊視窗控制（v0.4.0 預覽版）
+## 側邊視窗控制（v0.4.1）
 
-從 [GitHub Releases](https://github.com/YuNaiAFK/Freeform-window/releases/tag/v0.4.0) 下載 APK。這是一般 Android App，**不需要刷入模組**。目前已在 OnePlus PJE110 實測；其他 Pixel／PixelOS 版本須支援 Freeform 並允許 Shizuku 操作工作視窗。
+APK 發布後可從 [GitHub Releases](https://github.com/YuNaiAFK/Freeform-window/releases) 下載。這是一般 Android App，**不需要刷入模組**。目前已在 OnePlus PJE110 實測；其他 Pixel／PixelOS 版本須支援 Freeform 並允許 Shizuku 操作工作視窗。
 
 1. 啟動 Shizuku（有 Root 可使用 Root 模式；未 Root 可用無線偵錯），再開啟 Freeform window。
 2. 允許「顯示在其他 App 上層」，授權 Shizuku，再點「顯示側邊按鈕」。若更新後或首次授權仍顯示「未就緒」，請重新授權，再關閉並重新開啟 Freeform window。
@@ -13,7 +13,7 @@
 | 操作 | 用法 |
 | --- | --- |
 | 移動、貼角 | 拖曳小窗頂端的「⠿」，拖到螢幕四角再放開會貼齊並縮小。 |
-| 調整大小 | 拖曳任一個角落。結束拖曳時，支援的系統會依窗寬調整該 App 的 DPI。 |
+| 調整大小 | 拖曳任一個角落，不會另外顯示握把圖示。結束拖曳時，支援的系統會依窗寬調整該 App 的 DPI。 |
 | 最小化、最大化、關閉 | 點小窗標題列的「−」「□」「×」，也可從側邊面板操作。關閉前請先儲存正在編輯的內容。 |
 | 還原 | 點側邊的「還原最小化」，把最近最小化的小窗帶回前景。 |
 
