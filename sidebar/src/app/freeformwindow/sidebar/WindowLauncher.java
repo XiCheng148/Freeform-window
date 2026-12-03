@@ -3,6 +3,7 @@ package app.freeformwindow.sidebar;
 import android.app.TaskInfo;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.os.Binder;
@@ -13,6 +14,10 @@ import java.lang.reflect.Method;
 import java.util.concurrent.TimeUnit;
 
 public final class WindowLauncher extends ILauncher.Stub {
+    // DisplayManager 的系統旗標：移除虛擬顯示時，不把它的工作移到主螢幕。
+    private static final int DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
+    private static final int FLOATING_LAUNCH_FLAGS =
+            Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK;
     private final Context context;
     private final int callerUid;
     private int activeRequest = -1;
@@ -65,21 +70,22 @@ public final class WindowLauncher extends ILauncher.Stub {
             output = surface;
             DisplayManager manager = ownerContext.getSystemService(DisplayManager.class);
             display = manager.createVirtualDisplay("Freeform window private display", width, height, dpi,
-                    output, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+                    output, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY | DESTROY_CONTENT_ON_REMOVAL);
             if (display == null) return "系統無法建立私有顯示";
             int displayId = display.getDisplay().getDisplayId();
             if (displayId <= 0) return "系統未建立獨立顯示";
 
+            // 在獨立顯示建立新工作，不把主螢幕既有的工作帶到前景。
             command = new ProcessBuilder("/system/bin/am", "start", "-W", "--user", "current",
-                    "--display", Integer.toString(displayId), "--windowingMode", "1", "-f", "0x18000000",
+                    "--display", Integer.toString(displayId), "--windowingMode", "1",
+                    "-f", "0x" + Integer.toHexString(FLOATING_LAUNCH_FLAGS),
                     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
                     "-n", component.flattenToString()).redirectErrorStream(true).start();
             if (!command.waitFor(7, TimeUnit.SECONDS)) return "小窗開啟逾時";
             if (command.exitValue() != 0) return "此 App 或系統不允許在小窗啟動";
             for (int i = 0; i < 8; i++) {
-                for (Object item : (Iterable<?>) tasks.getTasks.invoke(tasks.service, 12, false, false, displayId)) {
-                    TaskInfo task = (TaskInfo) item;
-                    if ((Integer) TaskInfo.class.getField("displayId").get(task) == displayId &&
+                for (TaskInfo task : tasks.onDisplay(displayId)) {
+                    if (tasks.displayId.getInt(task) == displayId &&
                             task.topActivity != null &&
                             component.getPackageName().equals(task.topActivity.getPackageName())) {
                         sessionTasks = tasks;
@@ -94,7 +100,7 @@ public final class WindowLauncher extends ILauncher.Stub {
                 }
                 Thread.sleep(120);
             }
-            return "這個 App 未在獨立顯示上啟動";
+            return "系統或此 App 未允許在獨立顯示上開啟小窗";
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return "小窗開啟已中斷";
@@ -218,9 +224,13 @@ public final class WindowLauncher extends ILauncher.Stub {
 
         Tasks() throws Exception {}
 
-        @SuppressWarnings("unchecked")
         Iterable<TaskInfo> physicalTasks() throws Exception {
-            return (Iterable<TaskInfo>) getTasks.invoke(service, 32, false, false, 0);
+            return onDisplay(0);
+        }
+
+        @SuppressWarnings("unchecked")
+        Iterable<TaskInfo> onDisplay(int id) throws Exception {
+            return (Iterable<TaskInfo>) getTasks.invoke(service, 32, false, false, id);
         }
 
         boolean localFocus(TaskInfo task) throws IllegalAccessException {
