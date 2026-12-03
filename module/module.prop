@@ -1,0 +1,6 @@
+id=freeform_window
+name=Freeform window
+version=v0.1.0
+versionCode=1
+author=Freeform window
+description=Enables Android native freeform windows on compatible PixelOS builds. No system mounts or Zygisk.
