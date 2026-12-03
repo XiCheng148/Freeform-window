@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** Own-content-only display: no capture or overlay of the physical status bar. */
 final class FloatingWindow {
     private static final float INACTIVE_OPACITY = 1.0f - 0.85f;
-    private static final long OPEN_TRANSITION_MS = 200;
+    private static final long OPEN_TRANSITION_MS = 360;
     private static final AtomicInteger NEXT_REQUEST = new AtomicInteger();
     interface Host {
         void start(int request, Surface surface, int width, int height, int dpi, String app);
@@ -301,7 +301,8 @@ final class FloatingWindow {
         if (request != requestId || root == null) return;
         displayReady = true;
         settleDisplay();
-        // 讓主畫面的側邊欄收合和 Android 的啟動轉場先完成，避免小窗亮起後又被轉場淡出。
+        // 沿用最近使用的工作時，Android 會先回報工作已移入，再完成跨顯示轉場。
+        // 等轉場和側邊欄收合完成再顯示，避免小窗亮起後又被系統淡出。
         root.postDelayed(() -> {
             if (request != requestId || root == null || !displayReady) return;
             presented = true;
