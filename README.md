@@ -2,6 +2,35 @@
 
 在相容的 Android 裝置上，用原生 Freeform 模式開啟可移動、可調整大小的浮動視窗（小窗）。已取得 Root 權限的 PixelOS 裝置使用 Magisk／KernelSU 模組；未 Root 的 Pixel 手機則透過 Shizuku 啟用。
 
+## 側邊視窗控制（v0.4.0 預覽版）
+
+從 [GitHub Releases](https://github.com/YuNaiAFK/Freeform-window/releases/tag/v0.4.0) 下載 APK。這是一般 Android App，**不需要刷入模組**。目前已在 OnePlus PJE110 實測；其他 Pixel／PixelOS 版本須支援 Freeform 並允許 Shizuku 操作工作視窗。
+
+1. 啟動 Shizuku（有 Root 可使用 Root 模式；未 Root 可用無線偵錯），再開啟 Freeform window。
+2. 允許「顯示在其他 App 上層」，授權 Shizuku，再點「顯示側邊按鈕」。若更新後或首次授權仍顯示「未就緒」，請重新授權，再關閉並重新開啟 Freeform window。
+3. 點畫面右側「‹」，選「開啟 App」即可從側邊清單以小窗開啟 App；也可以選「縮成小窗」，直接縮小目前的全螢幕 App。
+
+| 操作 | 用法 |
+| --- | --- |
+| 移動、貼角 | 拖曳小窗頂端的「⠿」，拖到螢幕四角再放開會貼齊並縮小。 |
+| 調整大小 | 拖曳任一個角落。結束拖曳時，支援的系統會依窗寬調整該 App 的 DPI。 |
+| 最小化、最大化、關閉 | 點小窗標題列的「−」「□」「×」，也可從側邊面板操作。關閉前請先儲存正在編輯的內容。 |
+| 還原 | 點側邊的「還原最小化」，把最近最小化的小窗帶回前景。 |
+
+側邊面板約 4.5 秒未操作會自動收合，只留下可上下拖曳的小標籤。重新開機後需手動啟用。系統安全畫面可能禁止顯示懸浮控制；不支援調整大小或忽略 DPI 變更的 App，仍由系統決定呈現方式。本 App 不會寫入全域 DPI。
+
+### 建置側邊 APK
+
+Windows 需 PowerShell 7、JDK 17 以上版本、Android SDK 36、Build Tools 36.0.0、NDK 28.2.13676358。執行：
+
+```powershell
+./sidebar/build.ps1 -Sdk 'C:\Android\Sdk'
+```
+
+Android 介面、服務生命週期與 Shizuku IPC 保留 Java；視窗矩形、邊角吸附與 DPI 計算使用 NDK C++／JNI。側邊 APK 建置與運作都不需要 Python。APK 包含 arm64-v8a 與 x86_64 原生程式庫，使用本機測試金鑰簽署。先前 v0.1.0 腳本 ZIP 是獨立版本。
+
+側邊 App 清單與拖曳操作參考 [Mi-Freeform 3.0-preview](https://github.com/sunshine0523/Mi-Freeform/tree/3.0-preview) 的使用方式；本專案使用 Android 原生工作視窗，未移植其虛擬顯示或輸入轉送程式碼。
+
 ## PixelOS：安裝 Magisk／KernelSU 模組
 
 1. 在 Magisk 或 KernelSU 管理程式的「模組」頁面，從本機安裝 [模組 ZIP](dist/Freeform-window-v0.1.0-Magisk-KernelSU.zip)，再重新啟動。不需要 LSPosed、Zygisk 或掛載用的 metamodule，也不要透過 Recovery 刷入。
