@@ -1,60 +1,63 @@
 # Freeform window
 
-從螢幕側邊選擇 App，開成可拖曳、可縮放的小窗。玩遊戲時，如果背景原本就隱藏狀態列，開小窗也不會把狀態列叫出來。
+Freeform window 是一款 Android 側邊小窗工具。從螢幕右側選擇 App，可同時開啟最多 **四個不同 App**，各自移動、縮放、最小化或關閉。直接安裝 APK，**不用刷機或安裝模組**；未 Root 的手機也可透過 Shizuku 無線偵錯使用。
 
-## 安裝
+**[下載最新正式版 APK](https://github.com/YuNaiAFK/Freeform-window/releases/latest)** · [版本紀錄](https://github.com/YuNaiAFK/Freeform-window/releases)
 
-1. 從 [GitHub Releases](https://github.com/YuNaiAFK/Freeform-window/releases) 下載已發布的 APK。這是一般 Android App，**不用刷機**。
-2. 啟動 [Shizuku](https://shizuku.rikka.app/guide/setup/)。已 Root 的裝置可用 Root 模式，未 Root 可用無線偵錯；是否能開啟小窗仍取決於 ROM 是否允許在獨立顯示上啟動 App。
-3. 開啟 Freeform window，授權 **顯示在其他 App 上層**及 **Shizuku**，再點 **顯示側邊按鈕**。如果授權後仍顯示「未就緒」，關閉並重新開啟 Freeform window。
+## 安裝與更新
 
-### Pixel 顯示「此顯示不屬於 Freeform window」
+1. 從最新正式版的 **Assets** 下載並安裝 `Freeform-window-v…-Sidebar.apk`。
+2. 啟動 [Shizuku](https://shizuku.rikka.app/guide/setup/)（需 v13 以上）。未 Root 的裝置可使用 **無線偵錯**；已 Root 的裝置可使用 **Root 模式**。
+3. 開啟 Freeform window，允許 **顯示在其他 App 上層**，再點 **授權 Shizuku**。看到「已授權」後，點 **顯示側邊按鈕**。
+4. 點右側的 **‹**，選擇要開成小窗的 App。可用名稱或套件名稱搜尋；最近使用的 App 會保存在裝置上。清單閒置會自動收合，搜尋輸入時會保持開啟。
 
-若你使用 Shizuku 無線偵錯並遇到這個訊息，請更新至 v0.6.3 以上。舊版在 App 內建立私有顯示，但 Shizuku 的 shell 程序看不到其他 UID 擁有的私有顯示。新版由同一個已授權的 Shizuku 服務建立顯示與啟動小窗，仍不鏡像主螢幕，不需要 Root 或刷機。更新後請確認 Shizuku 正在執行，再重新開啟 Freeform window。
+**更新請直接覆蓋安裝，不要先解除安裝。** 開啟新版後，等「正在確認連線」結束即可使用既有授權，平常不用重啟 Shizuku。
 
-更新時請直接覆蓋安裝，不要先解除安裝。更新後開啟 Freeform window，等「正在確認連線」結束即可使用既有授權，不必例行重啟 Shizuku。
+## 小窗操作
 
-若仍顯示「尚未授權」或「已授權，但服務尚未確認」，先到 Shizuku 的「應用程式管理」確認 Freeform window 是否已獲准。若連管理清單也未顯示 Freeform window，再從 Shizuku 選單停止並重新啟動服務；這會暫時中斷正在使用它的 App。
+新增小窗時，可見的小窗會並排或排成格狀，之後仍可各自調整。再次選擇同一個 App 會還原現有小窗，不會另開一個。
 
-## 開啟與操作小窗
-
-點螢幕右側的 **‹** 直接開啟 App 清單。清單有圖示，可依名稱或套件名稱搜尋；開過的 App 會出現在 **最近使用**，記錄保留在手機本機。清單閒置會自動收合，搜尋輸入時則會保持開啟。
-
-可從側邊欄同時開啟最多 **四個不同 App**。新增小窗時，畫面上可見的小窗會並排或排成格狀，之後仍可各自拖曳和縮放。再次選擇同一個 App 會還原它原本的小窗；關閉一個小窗不會關閉其他小窗。
-
-| 想做什麼 | 怎麼操作 |
+| 操作 | 手勢或按鈕 |
 | --- | --- |
-| 移動 | 拖曳小窗外側上方的 **⠿**。畫面會跟著手指，可以拖出螢幕一部分；小窗不會完全移出畫面。 |
-| 調整大小 | 拖曳邊框外側：左／右只改寬度，上／下只改高度。從左上、右上、左下或右下拖曳可同時調整寬高，對角保持不動。四角觸控區跨在邊角內外，不顯示圖示。 |
-| 貼角縮小 | 拖著 **⠿** 移到螢幕角落，放手才貼齊並縮小。 |
-| 最小化、最大化、關閉 | 使用小窗上方的 **−／□／×**。最小化後，從側邊清單點 **還原最小化的小窗**。關閉前請先儲存資料。 |
+| 移動 | 拖曳標題列的 **⠿**。小窗會跟著手指，可部分拖出螢幕。若要移回，從側邊清單選 **將小窗移回畫面**。 |
+| 調整大小 | 拖曳外側四邊可單獨調整寬或高；從任一角落拖曳可同時調整寬高，對角保持不動。縮放觸控區不顯示圖示。 |
+| 貼角縮小 | 用 **⠿** 將小窗拖到螢幕角落，放手後才會貼齊並縮小。 |
+| 最小化 | 點 **−**。從側邊清單點 **還原最小化的小窗**，或再選一次該 App。 |
+| 最大化或還原 | 點 **□**。 |
+| 關閉 | 點 **×**，不影響其他小窗；關閉前請先儲存資料。 |
 
-小窗外仍可操作背景 App。要完全關閉側邊按鈕，可在通知列點「隱藏」，或回到 Freeform window 設定頁停用；重新開機後需手動啟用。
+點小窗外可操作背景 App，小窗內容會變成 **85% 透明**，不會最小化，標題列也不受影響。點回小窗會恢復不透明；浮動鍵盤若正在輸入小窗，也會維持不透明。鍵盤切去輸入背景 App 時，小窗會變回透明。
 
-點小窗外面可繼續操作背景 App；小窗內容會變成 **85% 透明**，不會最小化。如果鍵盤正在輸入小窗內的欄位，點鍵盤時小窗維持不透明；鍵盤若改為輸入背景 App，則不會保留小窗的不透明狀態。點回小窗也可恢復不透明，標題列不受影響。
+從桌面或最近使用清單把同一個 App 切到主畫面時，只會關閉該 App 的小窗，不會結束主畫面上的 App。若要停用側邊按鈕，可在通知列點 **隱藏**，或在 Freeform window 點 **隱藏側邊按鈕**。手機重新開機後需手動啟用。
 
-從桌面、最近使用的 App 或其他入口，把同一個 App 切到手機主畫面時，小窗會自動關閉；主畫面上的 App 不會被關掉。切去不同的 App 則會保留小窗。
+## 實測相容性
 
-## 模式與相容性
+| 裝置與 Shizuku 模式 | 已驗證的情境 |
+| --- | --- |
+| **Pixel 9 Pro XL** · Android 17 · 無線偵錯 | 覆蓋更新保留授權、直向同時開啟計算機與 AyuGram；橫向反覆開啟 AyuGram，修正後未再重現小窗閃暗或跳全螢幕。見 [v0.7.2](sidebar/RELEASE-v0.7.2.md) 與 [v0.7.3](sidebar/RELEASE-v0.7.3.md)。 |
+| **OnePlus PJE110** · Root | 四個小窗同時開啟、切回主畫面只關閉對應小窗、Gboard 浮動鍵盤的透明度切換，以及覆蓋更新保留授權。見 [v0.6.8](sidebar/RELEASE-v0.6.8.md)、[v0.7.0](sidebar/RELEASE-v0.7.0.md) 與 [v0.7.1](sidebar/RELEASE-v0.7.1.md)。 |
 
-自 v0.6.0 起，APK 只使用私有虛擬顯示開小窗，不再提供 Android 原生 Freeform 模式。App 內容在自己的顯示上執行，不鏡像主畫面，也不更改全域狀態列或 DPI 設定。背景原本顯示的狀態列仍會照常顯示。如果舊版原生小窗還留在畫面上，請先關閉它。
+App 在自己的私有虛擬顯示上執行，不鏡像主螢幕，也不變更全域狀態列或 DPI 設定。背景原本隱藏的狀態列不會因開小窗而顯示。小窗支援單指操作；是否能開啟特定 App、顯示受保護內容或使用軟鍵盤，取決於系統、App 與輸入法。舊版 Android 原生小窗模式已停用；若舊小窗仍留在畫面上，請先關閉它。
 
-小窗支援單指觸控，不支援多指手勢。小窗能否使用系統軟鍵盤，取決於 ROM 與輸入法是否支援次要顯示的輸入。某些 App 不允許在次要顯示開啟，受保護的內容也可能無法顯示。已在 OnePlus PJE110 實測；其他 ROM、原廠 Pixel 與未 Root 裝置的相容性尚需實機驗證。
+## 常見問題
+
+- **Shizuku 顯示「尚未授權」或「已授權，但服務尚未確認」**：到 Shizuku 的 **應用程式管理**確認 Freeform window 已獲准。若清單沒有這個 App，再停止並重新啟動 Shizuku 後授權。重啟會暫時中斷其他正在使用 Shizuku 的 App。
+- **Pixel 顯示「此顯示不屬於 Freeform window」**：更新到最新正式版。自 v0.6.3 起，私有顯示與 App 啟動都由同一個已授權的 Shizuku 服務處理，修正舊版在無線偵錯下的顯示擁有者不一致問題。
+- **AyuGram 等 App 已在背景，無法開成小窗**：依提示先從最近使用清單移除它，再從側邊欄開啟。這類 App 可能重用主畫面上的工作，因此 Freeform window 會攔下該次啟動，避免把它帶到全螢幕。
+
+## 從原始碼建置 APK
+
+在 Windows 準備 **PowerShell 7、JDK 17 以上、Android SDK Platform 36、Build Tools 36.0.0、NDK 28.2.13676358**，然後在專案根目錄執行：
+
+~~~powershell
+./sidebar/build.ps1 -Sdk 'C:AndroidSdk'
+~~~
+
+APK 會輸出到 `dist/`，包含 `arm64-v8a` 與 `x86_64`，由本機測試金鑰簽署。APK 建置與執行不需要 Python。使用 `-GeometryTest` 可一併在 `sidebar/out/` 建置 ARM64 幾何測試程式。
+
+Java 處理介面、手勢與 Shizuku 連線；C++ 計算小窗框線、吸附與 DPI。拖曳時先更新畫面位置與大小，放手後才貼角或重新配置虛擬顯示。手勢流程參考 [Mi-Freeform 3.0-preview](https://github.com/sunshine0523/Mi-Freeform/blob/3.0-preview/freeform-server/src/main/java/io/sunshine0523/freeform/ui/freeform/TouchListener.kt)，由本專案獨立實作。
 
 ## 歷史版本
 
-已發布的版本可在 [GitHub Releases](https://github.com/YuNaiAFK/Freeform-window/releases) 下載；較早未單獨發布的 APK 收錄於 [歷史 APK 封存](https://github.com/YuNaiAFK/Freeform-window/releases/tag/archive-apks)。
-
-## 建置 APK
-
-Windows 需要 PowerShell 7、JDK 17 以上、Android SDK Platform 36、Build Tools 36.0.0、NDK 28.2.13676358。
-
-```powershell
-./sidebar/build.ps1 -Sdk 'C:\Android\Sdk'
-```
-
-APK 產生在 `dist/`，包含 `arm64-v8a` 和 `x86_64`，由本機測試金鑰簽署。APK 建置與執行都不需要 Python。加上 `-GeometryTest` 可同時在 `sidebar/out/` 產生 ARM64 幾何測試程式。
-
-共用 Java 手勢控制透過螢幕座標追蹤手指；C++ 計算矩形、邊界、吸附與 DPI。拖曳時先更新呈現位置與畫面大小，放手後再貼角或重新配置虛擬顯示尺寸。手勢流程參考 [Mi-Freeform 3.0-preview](https://github.com/sunshine0523/Mi-Freeform/blob/3.0-preview/freeform-server/src/main/java/io/sunshine0523/freeform/ui/freeform/TouchListener.kt)，由本專案獨立實作。
-
-舊的 [Magisk／KernelSU 模組與 Shizuku 腳本](https://github.com/YuNaiAFK/Freeform-window/tree/v0.4.2/dist) 僅供查閱，不是這版 APK 的安裝前置步驟。
+- [歷史 APK 封存](https://github.com/YuNaiAFK/Freeform-window/releases/tag/archive-apks)：舊 APK 也可在 [GitHub Releases](https://github.com/YuNaiAFK/Freeform-window/releases) 依 `archive-v` 標籤個別下載。這些封存標籤對應當時的 APK，不是該版本的原始碼快照。
+- [舊版 Magisk／KernelSU 模組與 Shizuku 腳本](https://github.com/YuNaiAFK/Freeform-window/tree/v0.4.2/dist) 僅供查閱，安裝新版 APK 不需要它們。
