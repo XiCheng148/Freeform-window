@@ -14,19 +14,29 @@ import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
     private TextView status;
+    private Button shizukuButton;
     static final String PREF = "sidebar";
+    private static final String SHIZUKU_PERMISSION = "moe.shizuku.manager.permission.API_V23";
     private static final int SHIZUKU_REQUEST = 1;
     private static final int RETRY_LIMIT = 6;
     private final Handler main = new Handler(Looper.getMainLooper());
     private int remainingChecks;
+    private int reconnectChecks;
     private boolean requesting;
     private final Runnable requestTimeout = () -> { requesting = false; refresh(); };
     private enum Access {
-        OFFLINE("未連線"), INCOMPATIBLE("版本過舊"), REQUIRED("尚未授權"),
+        CONNECTING("正在確認連線"), OFFLINE("未連線"), INCOMPATIBLE("版本過舊"),
+        REQUIRED("尚未授權"), OUT_OF_SYNC("已授權，但服務尚未確認"),
         GRANTED("已授權"), ERROR("無法確認授權");
         final String label;
         Access(String label) { this.label = label; }
     }
+    private final Runnable reconnect = new Runnable() {
+        @Override public void run() {
+            if (reconnectChecks > 0) --reconnectChecks;
+            refresh();
+        }
+    };
     private final Runnable verifyGrant = new Runnable() {
         @Override public void run() {
             refresh();
@@ -89,7 +99,7 @@ public final class MainActivity extends Activity {
             if (Settings.canDrawOverlays(this)) return;
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
         });
-        button(content, "授權 Shizuku", this::requestShizuku);
+        shizukuButton = button(content, "授權 Shizuku", this::requestShizuku);
         button(content, "顯示側邊按鈕", this::enable);
         button(content, "隱藏側邊按鈕", () -> {
             stopService(new Intent(this, SidebarService.class));
@@ -105,10 +115,11 @@ public final class MainActivity extends Activity {
         v.setPadding(0, 0, 0, dp(13)); root.addView(v);
         return v;
     }
-    private void button(LinearLayout root, String label, Runnable click) {
+    private Button button(LinearLayout root, String label, Runnable click) {
         Button b = new Button(this);
         b.setAllCaps(false); b.setText(label); b.setOnClickListener(v -> click.run());
         root.addView(b, new LinearLayout.LayoutParams(-1, -2));
+        return b;
     }
     private void enable() {
         if (!Settings.canDrawOverlays(this) || !authorized()) {
@@ -122,8 +133,19 @@ public final class MainActivity extends Activity {
     }
     private void refresh() {
         if (status == null) return;
+        Access state = access();
+        if (state == Access.REQUIRED && checkSelfPermission(SHIZUKU_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+            // 系統仍記得授權，但必須以目前連線的 Shizuku 服務結果為準。
+            state = Access.OUT_OF_SYNC;
+        }
+        main.removeCallbacks(reconnect);
+        if (reconnectChecks > 0 && (state == Access.OFFLINE || state == Access.OUT_OF_SYNC || state == Access.ERROR)) {
+            state = Access.CONNECTING;
+            main.postDelayed(reconnect, 250);
+        }
         status.setText("上層顯示：" + (Settings.canDrawOverlays(this) ? "已允許" : "未允許") +
-                "　｜　Shizuku：" + access().label);
+                "　｜　Shizuku：" + state.label);
+        shizukuButton.setEnabled(state != Access.CONNECTING && !requesting);
     }
     private void requestShizuku() {
         Access state = access();
@@ -138,16 +160,27 @@ public final class MainActivity extends Activity {
                 return;
             }
             requesting = true;
+            shizukuButton.setEnabled(false);
             Shizuku.requestPermission(SHIZUKU_REQUEST);
             main.postDelayed(requestTimeout, 10000);
         } catch (RuntimeException ex) {
             requesting = false;
+            refresh();
             Log.w("FreeformWindow", "Cannot request Shizuku authorization", ex);
             notice("無法向 Shizuku 送出授權請求，請確認服務正在執行。");
         }
     }
     private void notice(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
-    @Override protected void onResume() { super.onResume(); refresh(); }
+    @Override protected void onResume() {
+        super.onResume();
+        reconnectChecks = RETRY_LIMIT;
+        refresh();
+    }
+    @Override protected void onPause() {
+        reconnectChecks = 0;
+        main.removeCallbacks(reconnect);
+        super.onPause();
+    }
     @Override protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
         Shizuku.removeBinderReceivedListener(received);

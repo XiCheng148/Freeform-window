@@ -12,7 +12,9 @@
 
 若你使用 Shizuku 無線偵錯並遇到這個訊息，請更新至 v0.6.3 以上。舊版在 App 內建立私有顯示，但 Shizuku 的 shell 程序看不到其他 UID 擁有的私有顯示。新版由同一個已授權的 Shizuku 服務建立顯示與啟動小窗，仍不鏡像主螢幕，不需要 Root 或刷機。更新後請確認 Shizuku 正在執行，再重新開啟 Freeform window。
 
-若在授權對話框選了「始終允許」，但仍顯示「尚未授權」，先到 Shizuku 的「應用程式管理」確認 Freeform window 是否已獲准。若連管理清單也未顯示 Freeform window，請從 Shizuku 選單停止並重新啟動服務，再回到 Freeform window 授權。重啟 Shizuku 會暫時中斷正在使用它的 App。
+更新時請直接覆蓋安裝，不要先解除安裝。更新後開啟 Freeform window，等「正在確認連線」結束即可使用既有授權，不必例行重啟 Shizuku。
+
+若仍顯示「尚未授權」或「已授權，但服務尚未確認」，先到 Shizuku 的「應用程式管理」確認 Freeform window 是否已獲准。若連管理清單也未顯示 Freeform window，再從 Shizuku 選單停止並重新啟動服務；這會暫時中斷正在使用它的 App。
 
 ## 開啟與操作小窗
 
