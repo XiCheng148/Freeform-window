@@ -83,16 +83,39 @@ final class WindowChrome {
                 context.getResources().getDisplayMetrics().heightPixels);
     }
 
+    Rect workspace() {
+        Rect safe = screen();
+        int gutter = dp(16);
+        safe.set(safe.left + gutter, safe.top + dp(32), safe.right - gutter, safe.bottom - gutter);
+        return safe;
+    }
+
     private void layout() {
         if (frame == null) return;
         Rect safe = screen();
-        int corner = dp(26);
-        int title = Math.min(frame.width() - 2 * corner, dp(180));
-        place(0, frame.centerX() - title / 2, frame.top, title, dp(28), safe);
-        place(1, frame.left, frame.top, corner, corner, safe);
-        place(2, frame.right - corner, frame.top, corner, corner, safe);
-        place(3, frame.left, frame.bottom - corner, corner, corner, safe);
-        place(4, frame.right - corner, frame.bottom - corner, corner, corner, safe);
+        int grip = dp(16);
+        int height = dp(28);
+        int title = Math.min(frame.width(), dp(180));
+        int titleTop = frame.top - height - dp(4);
+        if (titleTop >= safe.top) {
+            place(0, frame.centerX() - title / 2, titleTop, title, height, safe);
+        } else if (handles[0] != null) {
+            wm.removeViewImmediate(handles[0]);
+            handles[0] = null;
+        }
+        placeCorner(1, frame.left - grip, frame.top - grip, grip, safe);
+        placeCorner(2, frame.right, frame.top - grip, grip, safe);
+        placeCorner(3, frame.left - grip, frame.bottom, grip, safe);
+        placeCorner(4, frame.right, frame.bottom, grip, safe);
+    }
+
+    private void placeCorner(int i, int x, int y, int size, Rect safe) {
+        if (safe.contains(x, y, x + size, y + size)) {
+            place(i, x, y, size, size, safe);
+        } else if (handles[i] != null) {
+            wm.removeViewImmediate(handles[i]);
+            handles[i] = null;
+        }
     }
 
     private void place(int i, int x, int y, int width, int height, Rect safe) {
@@ -176,7 +199,7 @@ final class WindowChrome {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     if (frame == null) return false;
-                    id = task; x = ax; y = ay; origin = new Rect(frame); safe = screen();
+                    id = task; x = ax; y = ay; origin = new Rect(frame); safe = workspace();
                     moved = false; dragging = true;
                     return true;
                 case MotionEvent.ACTION_MOVE:

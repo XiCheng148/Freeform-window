@@ -229,15 +229,22 @@ public final class WindowLauncher extends ILauncher.Stub {
             apply(change);
         }
         void adjust(TaskInfo task, Rect bounds, int dpi) throws Exception {
-            Object change = transaction.getConstructor().newInstance();
-            Object token = token(task);
             if (!bounds(task).equals(bounds)) {
-                transaction.getMethod("setBounds", tokenType, Rect.class).invoke(change, token, bounds);
+                // The regular task resize also updates the rendered surface on this ROM.
+                // A bounds-only organizer transaction can leave the surface at its old location.
+                int resizeMode = Class.forName("android.app.ActivityTaskManager")
+                        .getField("RESIZE_MODE_SYSTEM").getInt(null);
+                serviceType.getMethod("resizeTask", int.class, Rect.class, int.class)
+                        .invoke(service, task.taskId, bounds, resizeMode);
             }
+            if (dpi < 0) return;
             int currentDpi = ((android.content.res.Configuration) TaskInfo.class.getField("configuration")
                     .get(task)).densityDpi;
-            if (dpi >= 0 && dpi != currentDpi) density(change, token, dpi);
-            apply(change);
+            if (dpi != currentDpi) {
+                Object change = transaction.getConstructor().newInstance();
+                density(change, token(task), dpi);
+                apply(change);
+            }
         }
         private void density(Object change, Object token, int dpi) throws Exception {
             try {

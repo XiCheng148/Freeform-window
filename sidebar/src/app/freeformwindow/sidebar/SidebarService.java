@@ -21,7 +21,7 @@ public final class SidebarService extends Service {
     private WindowManager wm;
     private LinearLayout panel, controls;
     private TextView tab;
-    private ListView apps;
+    private AppPicker apps;
     private boolean picking;
     private WindowChrome chrome;
     private final Runnable pollFrame = this::poll;
@@ -75,7 +75,7 @@ public final class SidebarService extends Service {
             @Override public void control(String action) { launch(action); }
         });
         args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-            .processNameSuffix("window").daemon(false).version(4);
+            .processNameSuffix("window").daemon(false).version(5);
         Shizuku.addBinderDeadListener(dead);
     }
     @Override public int onStartCommand(Intent intent, int flags, int id) {
@@ -123,11 +123,12 @@ public final class SidebarService extends Service {
         addControl("最大化", "maximize");
         addControl("還原最小化", "restore");
         addControl("關閉小窗", "close");
-        apps = new ListView(this);
+        apps = new AppPicker(this, getSharedPreferences(MainActivity.PREF, MODE_PRIVATE), component -> {
+            setExpanded(false);
+            launch("open:" + component);
+        });
         apps.setVisibility(View.GONE);
-        apps.setDividerHeight(0);
-        apps.setOnTouchListener((v,e) -> { scheduleHide(); return false; });
-        panel.addView(apps, new LinearLayout.LayoutParams(-1, dp(268)));
+        panel.addView(apps, new LinearLayout.LayoutParams(-1, -2));
 
         position = new WindowManager.LayoutParams(dp(26), -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT);
@@ -191,13 +192,12 @@ public final class SidebarService extends Service {
     }
     private void scheduleHide() {
         main.removeCallbacks(autoHide);
-        if (expanded) main.postDelayed(autoHide, AUTO_HIDE_MS);
+        if (expanded && !picking) main.postDelayed(autoHide, AUTO_HIDE_MS);
     }
     private void setExpanded(boolean value) {
         if (panel == null) return;
         expanded = value;
-        picking = false;
-        apps.setVisibility(View.GONE);
+        if (picking) setPicker(false);
         chrome.setSuppressed(value);
         tab.setText(value ? "視窗控制 ›" : "‹");
         tab.setTextSize(value ? 16 : 21);
@@ -213,56 +213,37 @@ public final class SidebarService extends Service {
         return Math.max(0, height - dp(menu ? 370 : 100));
     }
     private void updatePosition() {
-        position.y = Math.max(0, Math.min(anchorY, maxY(expanded)));
+        position.y = picking ? dp(24) : Math.max(0, Math.min(anchorY, maxY(expanded)));
         if (panel.isAttachedToWindow()) wm.updateViewLayout(panel, position);
     }
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
+
+        adaptedTask = -1;
+        nextBounds = null;
+        chrome.clear();
         if (panel != null) updatePosition();
+        poll();
     }
     private void showApps() {
-        scheduleHide();
-        if (apps.getVisibility() == View.VISIBLE) { setPicker(false); return; }
-        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        java.util.List<android.content.pm.ResolveInfo> candidates =
-                getPackageManager().queryIntentActivities(intent, 0);
-        java.util.List<android.util.Pair<String,String>> entries = new java.util.ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        for (android.content.pm.ResolveInfo info : candidates) {
-            android.content.pm.ActivityInfo activity = info.activityInfo;
-            if (activity == null || activity.packageName.equals(getPackageName()) ||
-                    !seen.add(activity.packageName)) continue;
-            entries.add(android.util.Pair.create(info.loadLabel(getPackageManager()).toString(),
-                    new ComponentName(activity.packageName, activity.name).flattenToString()));
-        }
-        java.text.Collator collator = java.text.Collator.getInstance(java.util.Locale.TAIWAN);
-        entries.sort((a,b) -> collator.compare(a.first,b.first));
-        if (entries.isEmpty()) { note("找不到可開啟的 App"); return; }
-        java.util.List<String> labels = new java.util.ArrayList<>();
-        for (android.util.Pair<String,String> entry : entries) labels.add(entry.first);
-        apps.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
-            @Override public View getView(int position, View view, ViewGroup parent) {
-                TextView row = (TextView) super.getView(position, view, parent);
-                row.setTextColor(0xffedf2ff);
-                row.setTextSize(16);
-                row.setSingleLine(true);
-                row.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                return row;
-            }
-        });
-        apps.setOnItemClickListener((parent, view, index, id) -> {
-            setExpanded(false);
-            launch("open:" + entries.get(index).second);
-        });
+        apps.prepare();
         setPicker(true);
     }
 
     private void setPicker(boolean value) {
+        if (!value) apps.dismissKeyboard();
         picking = value;
         apps.setVisibility(value ? View.VISIBLE : View.GONE);
         controls.setVisibility(value ? View.GONE : (expanded ? View.VISIBLE : View.GONE));
-        tab.setText(value ? "‹  視窗控制" : (expanded ? "視窗控制 ›" : "‹"));
+        tab.setText(value ? "‹  開啟 App" : (expanded ? "視窗控制 ›" : "‹"));
+        tab.setContentDescription(value ? "返回視窗控制" : "收合視窗控制");
+        position.width = dp(value ? 236 : 194);
+        position.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL |
+                (value ? 0 : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        position.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE |
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN;
         updatePosition();
+        if (value) apps.requestFocus();
         scheduleHide();
     }
 
@@ -282,7 +263,7 @@ public final class SidebarService extends Service {
                     if (current == null) { adaptedTask = -1; return; }
                     if (adaptedTask != current[0]) {
                         adaptedTask = current[0];
-                        Rect screen = chrome.screen();
+                        Rect screen = chrome.workspace();
                         int[] bounds = {current[1],current[2],current[3],current[4]};
                         int[] available = {screen.left, screen.top, screen.right, screen.bottom};
                         int[] fit = NativeGeometry.transform(bounds, available, 0, 0, 0,
@@ -362,6 +343,7 @@ public final class SidebarService extends Service {
                 busy = false;
                 if (!closed) {
                     if (!feedback.isEmpty()) note(feedback);
+                    else if (action.startsWith("open:")) apps.remember(action.substring(5));
                     poll();
                 }
             });
