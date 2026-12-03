@@ -15,6 +15,7 @@ import rikka.shizuku.Shizuku;
 public final class MainActivity extends Activity {
     private TextView status;
     private Button shizukuButton;
+    private AppUpdates updates;
     static final String PREF = "sidebar";
     private static final String SHIZUKU_PERMISSION = "moe.shizuku.manager.permission.API_V23";
     private static final int SHIZUKU_REQUEST = 1;
@@ -105,6 +106,8 @@ public final class MainActivity extends Activity {
             stopService(new Intent(this, SidebarService.class));
             Toast.makeText(this, "已隱藏側邊按鈕", Toast.LENGTH_SHORT).show();
         });
+        updates = new AppUpdates(this);
+        updates.attach(button(content, "檢查更新", updates::action));
         Shizuku.addBinderReceivedListenerSticky(received);
         Shizuku.addBinderDeadListener(dead);
         Shizuku.addRequestPermissionResultListener(result);
@@ -175,17 +178,24 @@ public final class MainActivity extends Activity {
         super.onResume();
         reconnectChecks = RETRY_LIMIT;
         refresh();
+        updates.resume();
     }
     @Override protected void onPause() {
+        updates.pause();
         reconnectChecks = 0;
         main.removeCallbacks(reconnect);
         super.onPause();
     }
     @Override protected void onDestroy() {
+        updates.destroy();
         main.removeCallbacksAndMessages(null);
         Shizuku.removeBinderReceivedListener(received);
         Shizuku.removeBinderDeadListener(dead);
         Shizuku.removeRequestPermissionResultListener(result);
         super.onDestroy();
+    }
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        updates.activityResult(requestCode);
     }
 }
