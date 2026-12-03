@@ -125,6 +125,8 @@ final class FloatingWindow {
             @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {}
         });
         content.setOnTouchListener(this::forward);
+        // 保持 TextureView 掛載，但在確認活動位於獨立顯示前不露出空白小窗。
+        showState();
         updateLayout();
         try { wm.addView(root, params); }
         catch (RuntimeException ex) { close(); host.error("無法顯示小窗"); }
@@ -217,7 +219,7 @@ final class FloatingWindow {
 
     private void showState() {
         if (root == null || params == null) return;
-        if (minimized) {
+        if (minimized || !displayReady) {
             params.alpha = 0;
             params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         } else {
@@ -260,6 +262,7 @@ final class FloatingWindow {
         if (request != requestId || root == null) return;
         displayReady = true;
         settleDisplay();
+        showState();
     }
 
     private void settleDisplay() {

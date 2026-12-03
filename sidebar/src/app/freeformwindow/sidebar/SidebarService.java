@@ -136,7 +136,7 @@ public final class SidebarService extends Service {
             @Override public Rect screen() { return screenBounds(); }
         });
         args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-                .processNameSuffix("window").daemon(false).version(12);
+                .processNameSuffix("window").daemon(false).version(13);
         Shizuku.addBinderDeadListener(serviceDead);
     }
 

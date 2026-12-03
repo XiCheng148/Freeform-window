@@ -1,12 +1,16 @@
 package app.freeformwindow.sidebar;
 
+import android.app.ActivityManager;
 import android.app.TaskInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Process;
 import android.util.Log;
 import android.view.Surface;
@@ -67,6 +71,27 @@ public final class WindowLauncher extends ILauncher.Stub {
             // A wireless-debugging (shell) Shizuku process cannot query an app-owned private display.
             Context ownerContext = Process.myUid() == 2000
                     ? context.createPackageContext("com.android.shell", 0) : context;
+            Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(component).setFlags(FLOATING_LAUNCH_FLAGS);
+            ActivityInfo entry;
+            try {
+                entry = ownerContext.getPackageManager().getActivityInfo(component, 0);
+            } catch (PackageManager.NameNotFoundException ex) {
+                return "找不到此 App 的啟動入口，請重新選擇";
+            }
+            // 這些入口即使用 MULTIPLE_TASK 也可能重用主畫面的工作。
+            if (entry.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK ||
+                    entry.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE ||
+                    entry.documentLaunchMode == ActivityInfo.DOCUMENT_LAUNCH_INTO_EXISTING) {
+                for (TaskInfo task : tasks.physicalTasks()) {
+                    if (tasks.displayId.getInt(task) != 0) continue;
+                    String pkg = component.getPackageName();
+                    if ((task.baseActivity != null && pkg.equals(task.baseActivity.getPackageName())) ||
+                            (task.topActivity != null && pkg.equals(task.topActivity.getPackageName()))) {
+                        return "此 App 已在主畫面或背景執行；請先從最近使用清單移除，再開小窗";
+                    }
+                }
+            }
             output = surface;
             DisplayManager manager = ownerContext.getSystemService(DisplayManager.class);
             display = manager.createVirtualDisplay("Freeform window private display", width, height, dpi,
@@ -74,10 +99,14 @@ public final class WindowLauncher extends ILauncher.Stub {
             if (display == null) return "系統無法建立私有顯示";
             int displayId = display.getDisplay().getDisplayId();
             if (displayId <= 0) return "系統未建立獨立顯示";
+            if (Build.VERSION.SDK_INT >= 29 && !ownerContext.getSystemService(ActivityManager.class)
+                    .isActivityStartAllowedOnDisplay(ownerContext, displayId, intent)) {
+                return "系統不允許此 App 在獨立顯示上啟動";
+            }
 
             // 在獨立顯示建立新工作，不把主螢幕既有的工作帶到前景。
             command = new ProcessBuilder("/system/bin/am", "start", "-W", "--user", "current",
-                    "--display", Integer.toString(displayId), "--windowingMode", "1",
+                    "--display", Integer.toString(displayId),
                     "-f", "0x" + Integer.toHexString(FLOATING_LAUNCH_FLAGS),
                     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
                     "-n", component.flattenToString()).redirectErrorStream(true).start();
