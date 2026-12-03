@@ -25,6 +25,7 @@ final class FloatingWindow {
         void start(int request, Surface surface, int width, int height, int dpi, String app);
         void resize(int request, int width, int height, int dpi);
         void touch(int request, int action, float x, float y, long down, long time);
+        void outside(int request, int revision);
         void closed(int request);
         void error(String message);
         Rect screen();
@@ -43,6 +44,7 @@ final class FloatingWindow {
     private boolean minimized, suppressed, closing;
     private boolean touchDown;
     private boolean translucent;
+    private int opacityRevision;
     private FrameLayout appSurface;
     private WindowDrag dragGesture;
     private long lastMove;
@@ -73,10 +75,13 @@ final class FloatingWindow {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 if (!minimized && !suppressed) {
                     if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
-                        setTranslucent(true);
+                        if (displayReady) host.outside(id(), ++opacityRevision);
                         return true;
                     }
-                    if (event.getActionMasked() == MotionEvent.ACTION_DOWN) setTranslucent(false);
+                    if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                        ++opacityRevision;
+                        setTranslucent(false);
+                    }
                 }
                 return super.dispatchTouchEvent(event);
             }
@@ -202,6 +207,7 @@ final class FloatingWindow {
     void suppress(boolean value) {
         suppressed = value;
         if (value) {
+            ++opacityRevision;
             if (!minimized) setTranslucent(true);
             cancelGesture();
             cancelTouch();
@@ -212,8 +218,15 @@ final class FloatingWindow {
     void restore() {
         if (!exists()) return;
         minimized = false;
+        ++opacityRevision;
         setTranslucent(false);
         showState();
+    }
+
+    void onOutsideInput(int request, int revision, boolean imeEditing) {
+        if (request == id() && revision == opacityRevision && displayReady && !minimized && !suppressed) {
+            setTranslucent(!imeEditing);
+        }
     }
 
     private void setTranslucent(boolean value) {

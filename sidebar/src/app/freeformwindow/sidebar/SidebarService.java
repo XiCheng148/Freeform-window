@@ -51,6 +51,7 @@ public final class SidebarService extends Service {
     private int anchorY;
     private int watchedRequest = -1;
     private final Runnable checkPhysical = this::checkPhysical;
+    private Runnable checkOutsideInput;
     private Request pending;
     private ILauncher launcher;
     private Shizuku.UserServiceArgs args;
@@ -119,6 +120,24 @@ public final class SidebarService extends Service {
                 try { launcher.touchVirtual(id, action, x, y, down, time); }
                 catch (RemoteException ignored) {}
             }
+            @Override public void outside(int id, int revision) {
+                if (checkOutsideInput != null) main.removeCallbacks(checkOutsideInput);
+                checkOutsideInput = () -> {
+                    ILauncher remote = launcher;
+                    if (closed || window.id() != id) return;
+                    worker.execute(() -> {
+                        boolean editing = false;
+                        try { if (remote != null) editing = remote.isImeEditingVirtual(id); }
+                        catch (RemoteException ignored) {}
+                        final boolean imeEditing = editing;
+                        main.post(() -> {
+                            if (!closed) window.onOutsideInput(id, revision, imeEditing);
+                        });
+                    });
+                };
+                // 先讓窗外點擊完成焦點切換，再讀取新的鍵盤輸入對象。
+                main.postDelayed(checkOutsideInput, 90);
+            }
             @Override public void closed(int id) {
                 if (watchedRequest == id) {
                     watchedRequest = -1;
@@ -136,7 +155,7 @@ public final class SidebarService extends Service {
             @Override public Rect screen() { return screenBounds(); }
         });
         args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-                .processNameSuffix("window").daemon(false).version(14);
+                .processNameSuffix("window").daemon(false).version(15);
         Shizuku.addBinderDeadListener(serviceDead);
     }
 
