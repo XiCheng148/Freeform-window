@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** Own-content-only display: no capture or overlay of the physical status bar. */
 final class FloatingWindow {
     private static final float INACTIVE_OPACITY = 1.0f - 0.85f;
+    private static final long OPEN_TRANSITION_MS = 200;
     private static final AtomicInteger NEXT_REQUEST = new AtomicInteger();
     interface Host {
         void start(int request, Surface surface, int width, int height, int dpi, String app);
@@ -39,7 +40,7 @@ final class FloatingWindow {
     private WindowManager.LayoutParams params;
     private TextureView content;
     private int requestId;
-    private boolean displayReady;
+    private boolean displayReady, presented;
     private Surface surface;
     private Rect frame, previous;
     private String target;
@@ -194,6 +195,7 @@ final class FloatingWindow {
         int old = requestId;
         requestId = 0;
         displayReady = false;
+        presented = false;
         if (old > 0) host.closed(old);
         if (surface != null) { surface.release(); surface = null; }
     }
@@ -239,7 +241,7 @@ final class FloatingWindow {
 
     private void showState() {
         if (root == null || params == null) return;
-        if (minimized || !displayReady) {
+        if (minimized || !presented) {
             params.alpha = 0;
             params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         } else {
@@ -299,7 +301,12 @@ final class FloatingWindow {
         if (request != requestId || root == null) return;
         displayReady = true;
         settleDisplay();
-        showState();
+        // 讓主畫面的側邊欄收合和 Android 的啟動轉場先完成，避免小窗亮起後又被轉場淡出。
+        root.postDelayed(() -> {
+            if (request != requestId || root == null || !displayReady) return;
+            presented = true;
+            showState();
+        }, OPEN_TRANSITION_MS);
     }
 
     private void settleDisplay() {
