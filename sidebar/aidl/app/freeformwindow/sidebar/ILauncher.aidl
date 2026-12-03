@@ -1,7 +1,12 @@
 package app.freeformwindow.sidebar;
+
+import android.view.Surface;
+
 interface ILauncher {
-    String openVirtual(int displayId, String component) = 4;
-    oneway void touchVirtual(int displayId, int action, float x, float y, long down, long time) = 5;
-    oneway void forgetVirtual(int displayId) = 6;
+    oneway void touchVirtual(int request, int action, float x, float y, long down, long time) = 5;
+    oneway void forgetVirtual(int request) = 6;
+    String openVirtual(int request, in Surface output, int width, int height, int dpi, String component) = 7;
+    oneway void resizeVirtual(int request, int width, int height, int dpi) = 8;
+    boolean shouldCloseForPhysicalLaunch(int request) = 9;
     void destroy() = 16777114;
 }

@@ -6,8 +6,6 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
-import android.hardware.display.DisplayManager;
-import android.hardware.display.VirtualDisplay;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.Gravity;
@@ -24,9 +22,10 @@ import android.widget.TextView;
 final class FloatingWindow {
     private static final float INACTIVE_OPACITY = 1.0f - 0.85f;
     interface Host {
-        void start(int displayId, String app);
-        void touch(int displayId, int action, float x, float y, long down, long time);
-        void closed(int displayId);
+        void start(int request, Surface surface, int width, int height, int dpi, String app);
+        void resize(int request, int width, int height, int dpi);
+        void touch(int request, int action, float x, float y, long down, long time);
+        void closed(int request);
         void error(String message);
         Rect screen();
     }
@@ -36,7 +35,8 @@ final class FloatingWindow {
     private FrameLayout root;
     private WindowManager.LayoutParams params;
     private TextureView content;
-    private VirtualDisplay display;
+    private int lastRequest, requestId;
+    private boolean displayReady;
     private Surface surface;
     private Rect frame, previous;
     private String target;
@@ -53,7 +53,7 @@ final class FloatingWindow {
         this.context = context; this.wm = wm; this.host = host;
     }
     boolean exists() { return root != null; }
-    int id() { return display == null ? -1 : display.getDisplay().getDisplayId(); }
+    int id() { return requestId > 0 ? requestId : -1; }
     boolean minimized() { return minimized; }
 
     void open(String component) {
@@ -136,11 +136,8 @@ final class FloatingWindow {
             bufferW = frame.width(); bufferH = frame.height();
             texture.setDefaultBufferSize(bufferW, bufferH);
             surface = new Surface(texture);
-            display = context.getSystemService(DisplayManager.class).createVirtualDisplay(
-                    "Freeform window private display", bufferW, bufferH, fitDpi(), surface,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
-            if (display == null) throw new IllegalStateException("No virtual display");
-            host.start(id(), target);
+            requestId = ++lastRequest;
+            host.start(requestId, surface, bufferW, bufferH, fitDpi(), target);
         } catch (RuntimeException ex) {
             close();
             host.error("此系統無法建立小窗");
@@ -148,7 +145,7 @@ final class FloatingWindow {
     }
 
     private boolean forward(View view, MotionEvent event) {
-        if (id() < 0 || minimized || suppressed) return true;
+        if (!displayReady || minimized || suppressed) return true;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             touchDown = true;
@@ -180,12 +177,10 @@ final class FloatingWindow {
     }
 
     private void releaseDisplay() {
-        if (display != null) {
-            int id = id();
-            display.release();
-            display = null;
-            host.closed(id);
-        }
+        int old = requestId;
+        requestId = 0;
+        displayReady = false;
+        if (old > 0) host.closed(old);
         if (surface != null) { surface.release(); surface = null; }
     }
 
@@ -261,13 +256,19 @@ final class FloatingWindow {
 
     void reflow() { bringIntoView(); }
 
+    void ready(int request) {
+        if (request != requestId || root == null) return;
+        displayReady = true;
+        settleDisplay();
+    }
+
     private void settleDisplay() {
-        if (display == null || content == null || content.getSurfaceTexture() == null) return;
+        if (!displayReady || content == null || content.getSurfaceTexture() == null) return;
         int w = frame.width(), h = frame.height();
         if (w == bufferW && h == bufferH) return;
         try {
             content.getSurfaceTexture().setDefaultBufferSize(w,h);
-            display.resize(w,h,fitDpi());
+            host.resize(requestId, w, h, fitDpi());
             bufferW=w; bufferH=h;
         } catch (RuntimeException ex) { host.error("系統未接受小窗的新尺寸"); }
     }

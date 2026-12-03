@@ -8,6 +8,10 @@
 2. 啟動 [Shizuku](https://shizuku.rikka.app/guide/setup/)。已 Root 的裝置可用 Root 模式，未 Root 可用無線偵錯；是否能開啟小窗仍取決於 ROM 是否允許在獨立顯示上啟動 App。
 3. 開啟 Freeform window，授權 **顯示在其他 App 上層**及 **Shizuku**，再點 **顯示側邊按鈕**。如果授權後仍顯示「未就緒」，關閉並重新開啟 Freeform window。
 
+### Pixel 顯示「此顯示不屬於 Freeform window」
+
+若你使用 Shizuku 無線偵錯並遇到這個訊息，請更新至 v0.6.3 以上。舊版在 App 內建立私有顯示，但 Shizuku 的 shell 程序看不到其他 UID 擁有的私有顯示。新版由同一個已授權的 Shizuku 服務建立顯示與啟動小窗，仍不鏡像主螢幕，不需要 Root 或刷機。更新後請確認 Shizuku 正在執行，再重新開啟 Freeform window。
+
 ## 開啟與操作小窗
 
 點螢幕右側的 **‹** 直接開啟 App 清單。清單有圖示，可依名稱或套件名稱搜尋；開過的 App 會出現在 **最近使用**，記錄保留在手機本機。清單閒置會自動收合，搜尋輸入時則會保持開啟。
@@ -23,11 +27,17 @@
 
 點小窗外面可繼續操作背景 App；小窗內容會變成 **85% 透明**，不會最小化。點回小窗即恢復不透明，標題列不受影響。
 
+從桌面、最近使用的 App 或其他入口，把同一個 App 切到手機主畫面時，小窗會自動關閉；主畫面上的 App 不會被關掉。切去不同的 App 則會保留小窗。
+
 ## 模式與相容性
 
 自 v0.6.0 起，APK 只使用私有虛擬顯示開小窗，不再提供 Android 原生 Freeform 模式。App 內容在自己的顯示上執行，不鏡像主畫面，也不更改全域狀態列或 DPI 設定。背景原本顯示的狀態列仍會照常顯示。如果舊版原生小窗還留在畫面上，請先關閉它。
 
 目前一次開一個小窗，支援單指觸控，不支援多指手勢或小窗內的軟鍵盤。某些 App 不允許在次要顯示開啟，受保護的內容也可能無法顯示。已在 OnePlus PJE110 實測；其他 ROM、原廠 Pixel 與未 Root 裝置的相容性尚需實機驗證。
+
+## 歷史版本
+
+已發布的版本可在 [GitHub Releases](https://github.com/YuNaiAFK/Freeform-window/releases) 下載；較早未單獨發布的 APK 收錄於 [歷史 APK 封存](https://github.com/YuNaiAFK/Freeform-window/releases/tag/archive-apks)。
 
 ## 建置 APK
 

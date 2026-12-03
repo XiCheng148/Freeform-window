@@ -1,81 +1,203 @@
 package app.freeformwindow.sidebar;
 
-import android.content.ComponentName;
 import android.app.TaskInfo;
+import android.content.ComponentName;
+import android.content.Context;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.os.Binder;
+import android.os.Process;
 import android.util.Log;
+import android.view.Surface;
 import java.lang.reflect.Method;
+import java.util.concurrent.TimeUnit;
 
 public final class WindowLauncher extends ILauncher.Stub {
-    private int activeDisplay = -1;
+    private final Context context;
+    private final int callerUid;
+    private int activeRequest = -1;
+    private VirtualDisplay display;
+    private Surface output;
+    private Tasks sessionTasks;
+    private MainWindowHandoff handoff;
+    private int floatingTask = -1;
+    private boolean watcherErrorLogged;
     private Object inputService;
     private Method inject, setDisplay;
 
-    @Override public synchronized String openVirtual(int displayId, String name) {
+    public WindowLauncher() {
+        this(null);
+    }
+
+    public WindowLauncher(Context context) {
+        this.context = context;
+        callerUid = context == null ? -1 : context.getApplicationInfo().uid;
+    }
+
+    @Override public synchronized String openVirtual(int request, Surface surface, int width, int height,
+                                                        int dpi, String name) {
+        if (context == null) {
+            if (surface != null) surface.release();
+            return "無法取得 Shizuku 服務環境，請更新並重新啟動 Shizuku";
+        }
+        if (Binder.getCallingUid() != callerUid) {
+            if (surface != null) surface.release();
+            return "未授權的小窗請求";
+        }
         ComponentName component = name == null ? null : ComponentName.unflattenFromString(name);
-        if (!validComponent(component) || displayId <= 0) return "無法辨識 App 或小窗";
-        java.lang.Process process = null;
+        if (!validComponent(component) || request <= 0 || surface == null || !surface.isValid() ||
+                !validSize(width, height, dpi)) {
+            if (surface != null) surface.release();
+            return "無法辨識 App 或小窗尺寸";
+        }
+
+        final long identity = Binder.clearCallingIdentity();
+        java.lang.Process command = null;
+        boolean opened = false;
         try {
-            if (!ownsDisplay(displayId)) return "此顯示不屬於 Freeform window";
-            process = new ProcessBuilder("/system/bin/am", "start", "-W", "--user", "current",
+            releaseDisplay();
+            Tasks tasks = new Tasks();
+            TaskInfo before = tasks.focusedPhysical();
+            // The same UID must create and start activities on the private display.
+            // A wireless-debugging (shell) Shizuku process cannot query an app-owned private display.
+            Context ownerContext = Process.myUid() == 2000
+                    ? context.createPackageContext("com.android.shell", 0) : context;
+            output = surface;
+            DisplayManager manager = ownerContext.getSystemService(DisplayManager.class);
+            display = manager.createVirtualDisplay("Freeform window private display", width, height, dpi,
+                    output, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+            if (display == null) return "系統無法建立私有顯示";
+            int displayId = display.getDisplay().getDisplayId();
+            if (displayId <= 0) return "系統未建立獨立顯示";
+
+            command = new ProcessBuilder("/system/bin/am", "start", "-W", "--user", "current",
                     "--display", Integer.toString(displayId), "--windowingMode", "1", "-f", "0x18000000",
                     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
                     "-n", component.flattenToString()).redirectErrorStream(true).start();
-            if (!process.waitFor(7, java.util.concurrent.TimeUnit.SECONDS)) return "小窗開啟逾時";
-            if (process.exitValue() != 0) return "此 App 或系統不允許在小窗啟動";
-            Tasks tasks = new Tasks();
+            if (!command.waitFor(7, TimeUnit.SECONDS)) return "小窗開啟逾時";
+            if (command.exitValue() != 0) return "此 App 或系統不允許在小窗啟動";
             for (int i = 0; i < 8; i++) {
                 for (Object item : (Iterable<?>) tasks.getTasks.invoke(tasks.service, 12, false, false, displayId)) {
                     TaskInfo task = (TaskInfo) item;
                     if ((Integer) TaskInfo.class.getField("displayId").get(task) == displayId &&
                             task.topActivity != null &&
                             component.getPackageName().equals(task.topActivity.getPackageName())) {
-                        activeDisplay = displayId;
+                        sessionTasks = tasks;
+                        floatingTask = task.taskId;
+                        handoff = new MainWindowHandoff(component.getPackageName(), floatingTask,
+                                before == null ? null : before.topActivity.getPackageName(),
+                                before == null ? -1 : before.taskId);
+                        activeRequest = request;
+                        opened = true;
                         return "";
                     }
                 }
                 Thread.sleep(120);
             }
-            return "這個 App 無法在獨立顯示上啟動";
+            return "這個 App 未在獨立顯示上啟動";
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return "小窗開啟已中斷";
         } catch (Exception ex) {
-            Log.w("FreeformWindow", "Could not open app on its virtual display", ex);
-            return "這個 App 無法使用小窗";
+            Log.w("FreeformWindow", "Could not create or launch on a private display", ex);
+            return "無法開啟小窗；請確認 Shizuku 仍在執行";
         } finally {
-            if (process != null) process.destroyForcibly();
+            if (command != null) command.destroyForcibly();
+            if (!opened) {
+                if (output == surface) releaseDisplay();
+                else surface.release();
+            }
+            Binder.restoreCallingIdentity(identity);
         }
     }
 
-    private boolean ownsDisplay(int id) throws Exception {
-        Class<?> global = Class.forName("android.hardware.display.DisplayManagerGlobal");
-        Object instance = global.getMethod("getInstance").invoke(null);
-        Object info = global.getMethod("getDisplayInfo", int.class).invoke(instance, id);
-        return info != null && "app.freeformwindow.sidebar".equals(info.getClass().getField("ownerPackageName").get(info))
-                && "Freeform window private display".equals(info.getClass().getField("name").get(info));
+    @Override public synchronized boolean shouldCloseForPhysicalLaunch(int request) {
+        if (!ownsRequest(request) || handoff == null) return false;
+        long identity = Binder.clearCallingIdentity();
+        try {
+            TaskInfo focused = null;
+            boolean moved = false;
+            for (TaskInfo task : sessionTasks.physicalTasks()) {
+                if (task.taskId == floatingTask) moved = true;
+                if (focused == null && sessionTasks.localFocus(task)) focused = task;
+            }
+            return handoff.onPhysicalTasks(moved,
+                    focused == null ? null : focused.topActivity.getPackageName(),
+                    focused == null ? -1 : focused.taskId);
+        } catch (Exception ex) {
+            if (!watcherErrorLogged) {
+                watcherErrorLogged = true;
+                Log.w("FreeformWindow", "Could not observe the physical foreground task", ex);
+            }
+            return false;
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
     }
 
-    @Override public synchronized void forgetVirtual(int displayId) {
-        if (displayId == activeDisplay) activeDisplay = -1;
+    @Override public synchronized void resizeVirtual(int request, int width, int height, int dpi) {
+        if (!ownsRequest(request) || !validSize(width, height, dpi)) return;
+        long identity = Binder.clearCallingIdentity();
+        try { display.resize(width, height, dpi); }
+        catch (RuntimeException ex) { Log.w("FreeformWindow", "Could not resize private display", ex); }
+        finally { Binder.restoreCallingIdentity(identity); }
     }
 
-    @Override public synchronized void touchVirtual(int displayId, int action, float x, float y, long down, long time) {
-        if (displayId <= 0 || displayId != activeDisplay || !Float.isFinite(x) || !Float.isFinite(y)
-                || (action != 0 && action != 1 && action != 2 && action != 3)) return;
+    @Override public synchronized void forgetVirtual(int request) {
+        if (!ownsRequest(request)) return;
+        long identity = Binder.clearCallingIdentity();
+        try { releaseDisplay(); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    private boolean ownsRequest(int request) {
+        return Binder.getCallingUid() == callerUid && request > 0 && request == activeRequest && display != null;
+    }
+
+    @Override public synchronized void touchVirtual(int request, int action, float x, float y, long down, long time) {
+        if (!ownsRequest(request) || !Float.isFinite(x) || !Float.isFinite(y) ||
+                (action != 0 && action != 1 && action != 2 && action != 3)) return;
         android.view.MotionEvent event = android.view.MotionEvent.obtain(down, time, action, x, y, 0);
+        long identity = Binder.clearCallingIdentity();
         try {
             if (inputService == null) {
                 Class<?> manager = Class.forName("android.hardware.input.InputManagerGlobal");
+                Method method = manager.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+                Method displaySetter = android.view.MotionEvent.class.getMethod("setDisplayId", int.class);
                 inputService = manager.getMethod("getInstance").invoke(null);
-                inject = manager.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
-                setDisplay = android.view.MotionEvent.class.getMethod("setDisplayId", int.class);
+                inject = method;
+                setDisplay = displaySetter;
             }
             event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-            setDisplay.invoke(event, displayId);
+            setDisplay.invoke(event, display.getDisplay().getDisplayId());
             inject.invoke(inputService, event, 0);
         } catch (Exception ex) {
             Log.w("FreeformWindow", "Virtual touch could not be sent", ex);
-            activeDisplay = -1;
         } finally {
             event.recycle();
+            Binder.restoreCallingIdentity(identity);
         }
+    }
+
+    private void releaseDisplay() {
+        activeRequest = -1;
+        sessionTasks = null;
+        handoff = null;
+        floatingTask = -1;
+        watcherErrorLogged = false;
+        if (display != null) {
+            try { display.release(); }
+            catch (RuntimeException ex) { Log.w("FreeformWindow", "Could not release private display", ex); }
+            display = null;
+        }
+        if (output != null) {
+            output.release();
+            output = null;
+        }
+    }
+
+    private static boolean validSize(int width, int height, int dpi) {
+        return width > 0 && width <= 8192 && height > 0 && height <= 8192 && dpi > 0 && dpi <= 1600;
     }
 
     private static boolean validComponent(ComponentName component) {
@@ -90,9 +212,30 @@ public final class WindowLauncher extends ILauncher.Stub {
                 .getMethod("getService").invoke(null);
         final Method getTasks = serviceType.getMethod("getTasks", int.class, boolean.class,
                 boolean.class, int.class);
+        private final java.lang.reflect.Field focused = TaskInfo.class.getField("isFocused");
+        private final java.lang.reflect.Field visible = TaskInfo.class.getField("isVisible");
+        private final java.lang.reflect.Field displayId = TaskInfo.class.getField("displayId");
 
         Tasks() throws Exception {}
+
+        @SuppressWarnings("unchecked")
+        Iterable<TaskInfo> physicalTasks() throws Exception {
+            return (Iterable<TaskInfo>) getTasks.invoke(service, 32, false, false, 0);
+        }
+
+        boolean localFocus(TaskInfo task) throws IllegalAccessException {
+            return displayId.getInt(task) == 0 && focused.getBoolean(task)
+                    && visible.getBoolean(task) && task.topActivity != null;
+        }
+
+        TaskInfo focusedPhysical() throws Exception {
+            for (TaskInfo task : physicalTasks()) if (localFocus(task)) return task;
+            return null;
+        }
     }
 
-    @Override public void destroy() { System.exit(0); }
+    @Override public synchronized void destroy() {
+        releaseDisplay();
+        System.exit(0);
+    }
 }

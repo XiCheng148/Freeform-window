@@ -23,6 +23,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowInsets;
@@ -48,15 +49,22 @@ public final class SidebarService extends Service {
     private WindowManager.LayoutParams position;
     private boolean expanded, bound, busy, closed;
     private int anchorY;
+    private int watchedRequest = -1;
+    private final Runnable checkPhysical = this::checkPhysical;
     private Request pending;
     private ILauncher launcher;
     private Shizuku.UserServiceArgs args;
 
     private static final class Request {
-        final int displayId;
+        final int id, width, height, dpi;
+        final Surface surface;
         final String component;
-        Request(int displayId, String component) {
-            this.displayId = displayId;
+        Request(int id, Surface surface, int width, int height, int dpi, String component) {
+            this.id = id;
+            this.surface = surface;
+            this.width = width;
+            this.height = height;
+            this.dpi = dpi;
             this.component = component;
         }
     }
@@ -66,7 +74,7 @@ public final class SidebarService extends Service {
         Request request = pending;
         pending = null;
         disconnect();
-        if (request != null && window.id() == request.displayId) window.close();
+        if (request != null && window.id() == request.id) window.close();
         note("無法連線到 Shizuku，請確認服務仍在執行。");
     };
     private final Shizuku.OnBinderDeadListener serviceDead = () -> {
@@ -84,7 +92,7 @@ public final class SidebarService extends Service {
             if (pending != null) {
                 Request request = pending;
                 pending = null;
-                if (window.id() == request.displayId) dispatch(request);
+                if (window.id() == request.id) dispatch(request);
             }
         }
         @Override public void onServiceDisconnected(ComponentName name) {
@@ -98,14 +106,25 @@ public final class SidebarService extends Service {
         super.onCreate();
         wm = getSystemService(WindowManager.class);
         window = new FloatingWindow(this, wm, new FloatingWindow.Host() {
-            @Override public void start(int id, String app) { startWindow(new Request(id, app)); }
+            @Override public void start(int id, Surface surface, int width, int height, int dpi, String app) {
+                startWindow(new Request(id, surface, width, height, dpi, app));
+            }
+            @Override public void resize(int id, int width, int height, int dpi) {
+                if (launcher == null) return;
+                try { launcher.resizeVirtual(id, width, height, dpi); }
+                catch (RemoteException ignored) {}
+            }
             @Override public void touch(int id, int action, float x, float y, long down, long time) {
                 if (launcher == null) return;
                 try { launcher.touchVirtual(id, action, x, y, down, time); }
                 catch (RemoteException ignored) {}
             }
             @Override public void closed(int id) {
-                if (pending != null && pending.displayId == id) {
+                if (watchedRequest == id) {
+                    watchedRequest = -1;
+                    main.removeCallbacks(checkPhysical);
+                }
+                if (pending != null && pending.id == id) {
                     pending = null;
                     main.removeCallbacks(timeout);
                     if (launcher == null) disconnect();
@@ -117,7 +136,7 @@ public final class SidebarService extends Service {
             @Override public Rect screen() { return screenBounds(); }
         });
         args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-                .processNameSuffix("window").daemon(false).version(10);
+                .processNameSuffix("window").daemon(false).version(12);
         Shizuku.addBinderDeadListener(serviceDead);
     }
 
@@ -337,14 +356,44 @@ public final class SidebarService extends Service {
         ILauncher remote = launcher;
         worker.execute(() -> {
             String result;
-            try { result = remote.openVirtual(request.displayId, request.component); }
+            try {
+                result = remote.openVirtual(request.id, request.surface, request.width,
+                        request.height, request.dpi, request.component);
+            }
             catch (RemoteException ex) { result = "Shizuku 連線中斷，請重試。"; }
             final String feedback = result;
             main.post(() -> {
                 busy = false;
-                if (closed || window.id() != request.displayId) return;
-                if (feedback.isEmpty()) apps.remember(request.component);
-                else { window.close(); note(feedback); }
+                if (closed || window.id() != request.id) {
+                    if (feedback.isEmpty()) {
+                        try { remote.forgetVirtual(request.id); } catch (RemoteException ignored) {}
+                    }
+                    return;
+                }
+                if (feedback.isEmpty()) {
+                    window.ready(request.id);
+                    apps.remember(request.component);
+                    watchedRequest = request.id;
+                    main.removeCallbacks(checkPhysical);
+                    main.post(checkPhysical);
+                } else { window.close(); note(feedback); }
+            });
+        });
+    }
+
+    private void checkPhysical() {
+        int request = watchedRequest;
+        ILauncher remote = launcher;
+        if (closed || request <= 0 || window.id() != request || remote == null) return;
+        worker.execute(() -> {
+            boolean handoff = false;
+            try { handoff = remote.shouldCloseForPhysicalLaunch(request); }
+            catch (RemoteException ignored) {}
+            final boolean close = handoff;
+            main.post(() -> {
+                if (closed || watchedRequest != request || window.id() != request || launcher != remote) return;
+                if (close) window.close();
+                else main.postDelayed(checkPhysical, 300);
             });
         });
     }
