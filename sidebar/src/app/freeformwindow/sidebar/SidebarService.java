@@ -388,6 +388,7 @@ public final class SidebarService extends Service {
                     return;
                 }
                 if (feedback.isEmpty()) {
+                    keepSidebarAboveWindows();
                     window.ready(request.id);
                     apps.remember(request.component);
                     if (watched.add(request.id) && watched.size() == 1) {
@@ -397,6 +398,22 @@ public final class SidebarService extends Service {
                 } else { window.close(); note(feedback); }
             });
         });
+    }
+
+    private void keepSidebarAboveWindows() {
+        if (panel == null || !panel.isAttachedToWindow()) return;
+        // 同屬應用程式浮層，新加入的小窗可能蓋住原本的側邊標籤。
+        try {
+            wm.removeViewImmediate(panel);
+            wm.addView(panel, position);
+            if (expanded) apps.requestFocus();
+        } catch (RuntimeException ex) {
+            if (!panel.isAttachedToWindow()) {
+                panel = null;
+                note("無法重新顯示側邊按鈕，請重新啟用側邊欄");
+                stopSelf();
+            }
+        }
     }
 
     private void checkOutside() {
