@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 public final class WindowLauncher extends ILauncher.Stub {
     // DisplayManager 的系統旗標：移除虛擬顯示時，不把它的工作移到主螢幕。
     private static final int DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
+    private static final int TRUSTED_DISPLAY = 1 << 10;
     private static final int FLOATING_LAUNCH_FLAGS =
             Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK;
     private final Context context;
@@ -94,8 +95,15 @@ public final class WindowLauncher extends ILauncher.Stub {
             }
             output = surface;
             DisplayManager manager = ownerContext.getSystemService(DisplayManager.class);
+            int displayFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY | DESTROY_CONTENT_ON_REMOVAL;
+            // 未受信任的顯示可能把系統權限對話框與整個工作一起移回主畫面。
+            if (Build.VERSION.SDK_INT >= 31 && ownerContext.checkPermission(
+                    "android.permission.ADD_TRUSTED_DISPLAY", Process.myPid(), Process.myUid())
+                    == PackageManager.PERMISSION_GRANTED) {
+                displayFlags |= TRUSTED_DISPLAY;
+            }
             display = manager.createVirtualDisplay("Freeform window private display", width, height, dpi,
-                    output, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY | DESTROY_CONTENT_ON_REMOVAL);
+                    output, displayFlags);
             if (display == null) return "系統無法建立私有顯示";
             int displayId = display.getDisplay().getDisplayId();
             if (displayId <= 0) return "系統未建立獨立顯示";
@@ -115,8 +123,8 @@ public final class WindowLauncher extends ILauncher.Stub {
             for (int i = 0; i < 8; i++) {
                 for (TaskInfo task : tasks.onDisplay(displayId)) {
                     if (tasks.displayId.getInt(task) == displayId &&
-                            task.topActivity != null &&
-                            component.getPackageName().equals(task.topActivity.getPackageName())) {
+                            task.baseActivity != null &&
+                            component.getPackageName().equals(task.baseActivity.getPackageName())) {
                         sessionTasks = tasks;
                         floatingTask = task.taskId;
                         handoff = new MainWindowHandoff(component.getPackageName(), floatingTask,

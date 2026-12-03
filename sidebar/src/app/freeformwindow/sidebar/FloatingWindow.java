@@ -57,6 +57,11 @@ final class FloatingWindow {
     boolean minimized() { return minimized; }
 
     void open(String component) {
+        if (displayReady && component.equals(target)) {
+            restore();
+            if (isOffscreen()) bringIntoView();
+            return;
+        }
         close();
         target = component;
         Rect safe = workspace();
