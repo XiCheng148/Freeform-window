@@ -114,7 +114,7 @@ public final class SidebarService extends Service {
         super.onCreate();
         wm = getSystemService(WindowManager.class);
         args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-                .processNameSuffix("window").daemon(false).version(16);
+                .processNameSuffix("window").daemon(false).version(17);
         Shizuku.addBinderDeadListener(serviceDead);
     }
 

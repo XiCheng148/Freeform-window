@@ -1,16 +1,17 @@
 package app.freeformwindow.sidebar;
 
 import android.app.ActivityManager;
+import android.app.ActivityOptions;
 import android.app.TaskInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Process;
 import android.util.Log;
 import android.view.Surface;
@@ -91,25 +92,7 @@ public final class WindowLauncher extends ILauncher.Stub {
                     ? context.createPackageContext("com.android.shell", 0) : context;
             Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(component).setFlags(FLOATING_LAUNCH_FLAGS);
-            ActivityInfo entry;
-            try {
-                entry = ownerContext.getPackageManager().getActivityInfo(component, 0);
-            } catch (PackageManager.NameNotFoundException ex) {
-                return "找不到此 App 的啟動入口，請重新選擇";
-            }
-            // 這些入口即使用 MULTIPLE_TASK 也可能重用主畫面的工作。
-            if (entry.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK ||
-                    entry.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE ||
-                    entry.documentLaunchMode == ActivityInfo.DOCUMENT_LAUNCH_INTO_EXISTING) {
-                for (TaskInfo task : tasks.physicalTasks()) {
-                    if (tasks.displayId.getInt(task) != 0) continue;
-                    String pkg = component.getPackageName();
-                    if ((task.baseActivity != null && pkg.equals(task.baseActivity.getPackageName())) ||
-                            (task.topActivity != null && pkg.equals(task.topActivity.getPackageName()))) {
-                        return "此 App 已在主畫面或背景執行；請先從最近使用清單移除，再開小窗";
-                    }
-                }
-            }
+            int existing = tasks.reusableTask(component.getPackageName());
             DisplayManager manager = ownerContext.getSystemService(DisplayManager.class);
             int displayFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY | DESTROY_CONTENT_ON_REMOVAL;
             // 未受信任的顯示可能把系統權限對話框與整個工作一起移回主畫面。
@@ -129,19 +112,23 @@ public final class WindowLauncher extends ILauncher.Stub {
                 return "系統不允許此 App 在獨立顯示上啟動";
             }
 
-            // 在獨立顯示建立新工作，不把主螢幕既有的工作帶到前景。
-            command = new ProcessBuilder("/system/bin/am", "start", "-W", "--user", "current",
-                    "--display", Integer.toString(displayId),
-                    "-f", "0x" + Integer.toHexString(FLOATING_LAUNCH_FLAGS),
-                    "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
-                    "-n", component.flattenToString()).redirectErrorStream(true).start();
-            if (!command.waitFor(7, TimeUnit.SECONDS)) return "小窗開啟逾時";
-            if (command.exitValue() != 0) return "此 App 或系統不允許在小窗啟動";
+            if (existing >= 0) {
+                // 按工作 ID 還原最近使用的工作，保留原本的頁面，不再送出 Launcher Intent。
+                if (!tasks.startRecent(existing, displayId)) return "系統無法將既有 App 移入小窗";
+            } else {
+                command = new ProcessBuilder("/system/bin/am", "start", "-W", "--user", "current",
+                        "--display", Integer.toString(displayId),
+                        "-f", "0x" + Integer.toHexString(FLOATING_LAUNCH_FLAGS),
+                        "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+                        "-n", component.flattenToString()).redirectErrorStream(true).start();
+                if (!command.waitFor(7, TimeUnit.SECONDS)) return "小窗開啟逾時";
+                if (command.exitValue() != 0) return "此 App 或系統不允許在小窗啟動";
+            }
             for (int i = 0; i < 8; i++) {
                 for (TaskInfo task : tasks.onDisplay(displayId)) {
                     if (tasks.displayId.getInt(task) == displayId &&
-                            task.baseActivity != null &&
-                            component.getPackageName().equals(task.baseActivity.getPackageName())) {
+                            (existing < 0 || task.taskId == existing) &&
+                            tasks.belongsTo(task, component.getPackageName())) {
                         session.tasks = tasks;
                         session.taskId = task.taskId;
                         session.handoff = new MainWindowHandoff(component.getPackageName(), session.taskId,
@@ -154,7 +141,8 @@ public final class WindowLauncher extends ILauncher.Stub {
                 }
                 Thread.sleep(120);
             }
-            return "系統或此 App 未允許在獨立顯示上開啟小窗";
+            return existing >= 0 ? "系統未將既有 App 移入小窗"
+                    : "系統或此 App 未允許在獨立顯示上開啟小窗";
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return "小窗開啟已中斷";
@@ -285,6 +273,41 @@ public final class WindowLauncher extends ILauncher.Stub {
         private final java.lang.reflect.Field displayId = TaskInfo.class.getField("displayId");
 
         Tasks() throws Exception {}
+
+        boolean belongsTo(TaskInfo task, String pkg) {
+            ComponentName root = task.baseActivity;
+            if (root == null && task.baseIntent != null) root = task.baseIntent.getComponent();
+            return root != null && pkg.equals(root.getPackageName());
+        }
+
+        int reusableTask(String pkg) throws Exception {
+            int currentUser = (Integer) Class.forName("android.app.ActivityManager")
+                    .getMethod("getCurrentUser").invoke(null);
+            java.lang.reflect.Field userId = TaskInfo.class.getField("userId");
+            Object recent = serviceType.getMethod("getRecentTasks", int.class, int.class, int.class)
+                    .invoke(service, 100, 0, currentUser);
+            Iterable<?> list = (Iterable<?>) recent.getClass().getMethod("getList").invoke(recent);
+            for (Object item : list) {
+                TaskInfo task = (TaskInfo) item;
+                if (userId.getInt(task) == currentUser && task.taskId >= 0 && belongsTo(task, pkg)) {
+                    int id = displayId.getInt(task);
+                    if (id <= 0) return task.taskId;
+                }
+            }
+            // 也避免為從最近使用清單隱藏、但仍在主畫面執行的 App 開另一份。
+            for (TaskInfo task : physicalTasks()) {
+                if (userId.getInt(task) == currentUser && displayId.getInt(task) == 0
+                        && belongsTo(task, pkg)) return task.taskId;
+            }
+            return -1;
+        }
+
+        boolean startRecent(int taskId, int display) throws Exception {
+            Bundle options = ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle();
+            int result = (Integer) serviceType.getMethod("startActivityFromRecents", int.class, Bundle.class)
+                    .invoke(service, taskId, options);
+            return result >= 0;
+        }
 
         Iterable<TaskInfo> physicalTasks() throws Exception {
             return onDisplay(0);
