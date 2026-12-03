@@ -32,4 +32,27 @@ int main() {
     assert(left.frame.l == 495 && left.frame.r == 1140 && left.frame.t == 250 && left.frame.b == 950);
     const auto top = transform(portraitTask, landscape, 80, -35, Top, 0, 0, 400, false);
     assert(top.frame.t == 215 && top.frame.b == 950 && top.frame.l == 540 && top.frame.r == 1140);
+    // Side drops may extend past the display, while at least 48 dp stay visible.
+    const auto outsideLeft = transform(start, screen, -3000, 0, Move, 0, 1200, 400, true);
+    assert(outsideLeft.frame.l == -680 && outsideLeft.frame.r == 120);
+    assert(outsideLeft.frame.t == start.t && outsideLeft.frame.b == start.b);
+    const auto outsideRight = transform(start, screen, 3000, 0, Move, 1200, 1200, 400, true);
+    assert(outsideRight.frame.l == 1080 && outsideRight.frame.r == 1880);
+    const auto above = transform(start, screen, 0, -5000, Move, 570, 100, 400, true);
+    assert(above.frame.t == -1280 && above.frame.b == 220);
+    const auto below = transform(start, screen, 0, 5000, Move, 570, 2700, 400, true);
+    assert(below.frame.t == 2580 && below.frame.b == 4080);
+    const auto resizeClipped = transform(outsideLeft.frame, screen, 40, 80, Right, 140, 1200, 400, true);
+    assert(resizeClipped.frame.l == -680 && resizeClipped.frame.r == 160);
+    assert(resizeClipped.frame.t == outsideLeft.frame.t && resizeClipped.frame.b == outsideLeft.frame.b);
+    // Four diagonal handles change both axes without moving the opposite corner.
+    const Rect p{300, 600, 950, 1800};
+    const auto nw = transform(p, screen, -45, -50, Left | Top, 0, 0, 400, false).frame;
+    const auto ne = transform(p, screen, 45, -50, Right | Top, 0, 0, 400, false).frame;
+    const auto sw = transform(p, screen, -45, 50, Left | Bottom, 0, 0, 400, false).frame;
+    const auto se = transform(p, screen, 45, 50, Right | Bottom, 0, 0, 400, false).frame;
+    assert(nw.l == 255 && nw.t == 550 && nw.r == p.r && nw.b == p.b);
+    assert(ne.l == p.l && ne.t == 550 && ne.r == 995 && ne.b == p.b);
+    assert(sw.l == 255 && sw.t == p.t && sw.r == p.r && sw.b == 1850);
+    assert(se.l == p.l && se.t == p.t && se.r == 995 && se.b == 1850);
 }

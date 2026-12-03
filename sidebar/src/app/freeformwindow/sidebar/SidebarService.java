@@ -43,7 +43,7 @@ public final class SidebarService extends Service {
     private WindowManager wm;
     private FloatingWindow window;
     private LinearLayout panel;
-    private TextView tab, restore;
+    private TextView tab, restore, bringBack;
     private AppPicker apps;
     private WindowManager.LayoutParams position;
     private boolean expanded, bound, busy, closed;
@@ -193,6 +193,13 @@ public final class SidebarService extends Service {
         restore.setOnClickListener(v -> { setExpanded(false); window.restore(); });
         panel.addView(restore, new LinearLayout.LayoutParams(-1, dp(44)));
 
+        bringBack = label("將小窗移回畫面", 15);
+        bringBack.setGravity(Gravity.CENTER_VERTICAL);
+        bringBack.setPadding(dp(20), 0, dp(12), 0);
+        bringBack.setVisibility(View.GONE);
+        bringBack.setOnClickListener(v -> { setExpanded(false); window.bringIntoView(); });
+        panel.addView(bringBack, new LinearLayout.LayoutParams(-1, dp(44)));
+
         apps = new AppPicker(this, getSharedPreferences(MainActivity.PREF, MODE_PRIVATE), component -> {
             setExpanded(false);
             if (!MainActivity.authorized()) {
@@ -276,6 +283,7 @@ public final class SidebarService extends Service {
             apps.setVisibility(View.GONE);
         }
         restore.setVisibility(value && window.minimized() ? View.VISIBLE : View.GONE);
+        bringBack.setVisibility(value && !window.minimized() && window.isOffscreen() ? View.VISIBLE : View.GONE);
         window.suppress(value);
         tab.setText(value ? "開啟 App  ›" : "‹");
         tab.setTextSize(value ? 16 : 21);

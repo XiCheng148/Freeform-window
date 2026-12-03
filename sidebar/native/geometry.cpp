@@ -16,8 +16,11 @@ Geometry transform(Rect start, Rect screen, int dx, int dy, int grip,
     const int mh = std::min(sh, dp(180));
     const int sw0 = clamp(start.r - start.l, mw, sw);
     const int sh0 = clamp(start.b - start.t, mh, sh);
-    const int sl = clamp(start.l, screen.l, screen.r - sw0);
-    const int st = clamp(start.t, screen.t, screen.b - sh0);
+    // Leave a recoverable strip visible without pinning the entire frame to the display.
+    const int keepW = std::min(sw, dp(48));
+    const int keepH = std::min(sh, dp(48));
+    const int sl = clamp(start.l, screen.l + keepW - sw0, screen.r - keepW);
+    const int st = clamp(start.t, screen.t + keepH - sh0, screen.b - keepH);
     Rect out{sl, st, sl + sw0, st + sh0};
     if (grip == Move) {
         const int gap = dp(28);
@@ -33,16 +36,16 @@ Geometry transform(Rect start, Rect screen, int dx, int dy, int grip,
             const int t = clamp(top ? screen.t + margin : screen.b - h - margin, screen.t, screen.b - h);
             out = {l, t, l + w, t + h};
         } else {
-            out.l = clamp(sl + dx, screen.l, screen.r - sw0);
-            out.t = clamp(st + dy, screen.t, screen.b - sh0);
+            out.l = clamp(sl + dx, screen.l + keepW - sw0, screen.r - keepW);
+            out.t = clamp(st + dy, screen.t + keepH - sh0, screen.b - keepH);
             out.r = out.l + sw0;
             out.b = out.t + sh0;
         }
     } else {
-        if (grip & Left) out.l = clamp(sl + dx, screen.l, out.r - mw);
-        if (grip & Right) out.r = clamp(out.r + dx, out.l + mw, screen.r);
-        if (grip & Top) out.t = clamp(st + dy, screen.t, out.b - mh);
-        if (grip & Bottom) out.b = clamp(out.b + dy, out.t + mh, screen.b);
+        if (grip & Left) out.l = clamp(sl + dx, out.r - sw, std::min(out.r - mw, screen.r - keepW));
+        if (grip & Right) out.r = clamp(out.r + dx, std::max(out.l + mw, screen.l + keepW), out.l + sw);
+        if (grip & Top) out.t = clamp(st + dy, out.b - sh, std::min(out.b - mh, screen.b - keepH));
+        if (grip & Bottom) out.b = clamp(out.b + dy, std::max(out.t + mh, screen.t + keepH), out.t + sh);
     }
     // Fit a narrow window without also making wide windows' content needlessly small.
     const int target = clamp((out.r - out.l) * 160 / 360, std::max(120, base * 55 / 100), base);

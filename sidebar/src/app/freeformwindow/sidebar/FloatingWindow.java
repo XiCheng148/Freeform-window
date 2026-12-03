@@ -22,6 +22,7 @@ import android.widget.TextView;
 
 /** Own-content-only display: no capture or overlay of the physical status bar. */
 final class FloatingWindow {
+    private static final float INACTIVE_OPACITY = 1.0f - 0.85f;
     interface Host {
         void start(int displayId, String app);
         void touch(int displayId, int action, float x, float y, long down, long time);
@@ -41,6 +42,8 @@ final class FloatingWindow {
     private String target;
     private boolean minimized, suppressed, closing;
     private boolean touchDown;
+    private boolean translucent;
+    private FrameLayout appSurface;
     private WindowDrag dragGesture;
     private long lastMove;
     private int bufferW, bufferH;
@@ -61,11 +64,24 @@ final class FloatingWindow {
         int width = Math.min(safe.width(), Math.max(dp(190), height * 80 / 100));
         frame = new Rect(safe.centerX() - width / 2, safe.centerY() - height / 2,
                 safe.centerX() - width / 2 + width, safe.centerY() - height / 2 + height);
-        root = new FrameLayout(context);
-        title = dp(42);
-        edge = dp(12);
+        root = new FrameLayout(context) {
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                if (!minimized && !suppressed) {
+                    if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+                        setTranslucent(true);
+                        return true;
+                    }
+                    if (event.getActionMasked() == MotionEvent.ACTION_DOWN) setTranslucent(false);
+                }
+                return super.dispatchTouchEvent(event);
+            }
+        };
+        title = dp(48);
+        edge = dp(26);
+        appSurface = new FrameLayout(context);
         content = new TextureView(context);
-        root.addView(content);
+        appSurface.addView(content, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(appSurface);
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable fill = new GradientDrawable();
@@ -81,16 +97,18 @@ final class FloatingWindow {
         FrameLayout.LayoutParams bar = new FrameLayout.LayoutParams(-1, title - dp(8));
         bar.leftMargin = edge; bar.rightMargin = edge;
         root.addView(row, bar);
-        for (int g : new int[]{1,2,4,8,3,6,9,12}) {
+        for (int g : WindowGrips.ALL) {
             View hit = new View(context);
             hit.setTag(g);
-            hit.setContentDescription("拖曳邊框以調整大小");
+            hit.setContentDescription(WindowGrips.diagonal(g) ? "拖曳角落以調整寬高" : "拖曳邊框以調整大小");
             hit.setOnTouchListener(gesture(g));
             root.addView(hit);
         }
         params = new WindowManager.LayoutParams(1,1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL |
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH |
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS |
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
         if (Build.VERSION.SDK_INT >= 30) params.setFitInsetsTypes(0);
@@ -157,8 +175,8 @@ final class FloatingWindow {
         cancelTouch();
         releaseDisplay();
         if (root.isAttachedToWindow()) wm.removeViewImmediate(root);
-        root = null; content = null; params = null; frame = null; previous = null;
-        minimized = false; suppressed = false; closing = false;
+        root = null; content = null; appSurface = null; params = null; frame = null; previous = null;
+        minimized = false; suppressed = false; translucent = false; closing = false;
     }
 
     private void releaseDisplay() {
@@ -179,9 +197,28 @@ final class FloatingWindow {
         touchDown = false;
     }
 
-    void suppress(boolean value) { suppressed = value; if (value) { cancelGesture(); cancelTouch(); } showState(); }
+    void suppress(boolean value) {
+        suppressed = value;
+        if (value) {
+            if (!minimized) setTranslucent(true);
+            cancelGesture();
+            cancelTouch();
+        }
+        showState();
+    }
     void minimize() { if (exists()) { minimized = true; cancelGesture(); cancelTouch(); showState(); } }
-    void restore() { if (exists()) { minimized = false; showState(); } }
+    void restore() {
+        if (!exists()) return;
+        minimized = false;
+        setTranslucent(false);
+        showState();
+    }
+
+    private void setTranslucent(boolean value) {
+        if (appSurface == null || translucent == value) return;
+        translucent = value;
+        appSurface.setAlpha(value ? INACTIVE_OPACITY : 1.0f);
+    }
 
     private void showState() {
         if (root == null || params == null) return;
@@ -204,17 +241,25 @@ final class FloatingWindow {
         settleDisplay();
     }
 
-    void reflow() {
+    boolean isOffscreen() {
+        return exists() && !workspace().contains(frame);
+    }
+
+    void bringIntoView() {
         if (!exists()) return;
         cancelGesture();
         Rect safe = workspace();
-        int[] geometry = NativeGeometry.transform(array(frame), array(safe), 0,0,0,
-                safe.centerX(),safe.centerY(),displayDpi(),false);
-        frame = rectangle(geometry);
+        int w = Math.min(frame.width(), safe.width());
+        int h = Math.min(frame.height(), safe.height());
+        int left = Math.max(safe.left, Math.min(frame.left, safe.right - w));
+        int top = Math.max(safe.top, Math.min(frame.top, safe.bottom - h));
+        frame = new Rect(left, top, left + w, top + h);
         previous = null;
         updateLayout();
         settleDisplay();
     }
+
+    void reflow() { bringIntoView(); }
 
     private void settleDisplay() {
         if (display == null || content == null || content.getSurfaceTexture() == null) return;
@@ -236,7 +281,7 @@ final class FloatingWindow {
     private int dp(int n) { return Math.round(n * context.getResources().getDisplayMetrics().density); }
     private Rect workspace() {
         Rect r = host.screen();
-        r.set(r.left + dp(12),r.top + dp(44),r.right-dp(12),r.bottom-dp(12));
+        r.set(r.left + dp(26),r.top + dp(50),r.right-dp(26),r.bottom-dp(26));
         return r;
     }
     private static int[] array(Rect r) { return new int[]{r.left,r.top,r.right,r.bottom}; }
@@ -246,18 +291,12 @@ final class FloatingWindow {
         int w = frame.width(), h = frame.height();
         params.x = frame.left - edge; params.y = frame.top - title;
         params.width = w + edge*2; params.height = h + title + edge;
-        place(content,w,h,edge,title);
+        place(appSurface,w,h,edge,title);
         for (int i=2;i<root.getChildCount();i++) {
             View view=root.getChildAt(i);
-            int g=(Integer)view.getTag();
-            boolean left=(g&1)!=0, top=(g&2)!=0, right=(g&4)!=0, bottom=(g&8)!=0;
-            int topEdge = dp(7);
-            if ((left||right) && (top||bottom))
-                place(view,edge,edge,left?0:w+edge, top?title-edge:title+h);
-            else if (left||right)
-                place(view,edge,h,left?0:w+edge,title);
-            else
-                place(view,w,bottom?edge:topEdge,edge,top?title-topEdge:title+h);
+            int grip = (Integer) view.getTag();
+            WindowGrips.Area area = WindowGrips.area(grip, w, h, edge, title, dp(10), dp(8));
+            place(view, area.width, area.height, area.x, area.y);
         }
         if(root.isAttachedToWindow()) wm.updateViewLayout(root, params);
     }
