@@ -17,6 +17,8 @@ import android.view.Surface;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 public final class WindowLauncher extends ILauncher.Stub {
@@ -28,13 +30,24 @@ public final class WindowLauncher extends ILauncher.Stub {
             Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK;
     private final Context context;
     private final int callerUid;
-    private int activeRequest = -1;
-    private VirtualDisplay display;
-    private Surface output;
-    private Tasks sessionTasks;
-    private MainWindowHandoff handoff;
-    private int floatingTask = -1;
-    private boolean watcherErrorLogged;
+    static final int MAX_WINDOWS = 4;
+    private final Map<Integer, Session> sessions = new HashMap<>();
+    private static final class Session {
+        final Surface output;
+        VirtualDisplay display;
+        Tasks tasks;
+        MainWindowHandoff handoff;
+        int taskId;
+        boolean watcherErrorLogged;
+
+        Session(Surface output) { this.output = output; }
+
+        void release() {
+            try { if (display != null) display.release(); }
+            catch (RuntimeException ex) { Log.w("FreeformWindow", "Could not release private display", ex); }
+            finally { output.release(); }
+        }
+    }
     private Object inputService;
     private Method inject, setDisplay;
 
@@ -66,9 +79,10 @@ public final class WindowLauncher extends ILauncher.Stub {
 
         final long identity = Binder.clearCallingIdentity();
         java.lang.Process command = null;
+        Session session = new Session(surface);
         boolean opened = false;
         try {
-            releaseDisplay();
+            if (sessions.containsKey(request) || sessions.size() >= MAX_WINDOWS) return "已達小窗數量上限";
             Tasks tasks = new Tasks();
             TaskInfo before = tasks.focusedPhysical();
             // The same UID must create and start activities on the private display.
@@ -96,7 +110,6 @@ public final class WindowLauncher extends ILauncher.Stub {
                     }
                 }
             }
-            output = surface;
             DisplayManager manager = ownerContext.getSystemService(DisplayManager.class);
             int displayFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY | DESTROY_CONTENT_ON_REMOVAL;
             // 未受信任的顯示可能把系統權限對話框與整個工作一起移回主畫面。
@@ -106,10 +119,10 @@ public final class WindowLauncher extends ILauncher.Stub {
                 displayFlags |= TRUSTED_DISPLAY;
                 if (Build.VERSION.SDK_INT >= 34) displayFlags |= OWN_FOCUS;
             }
-            display = manager.createVirtualDisplay("Freeform window private display", width, height, dpi,
-                    output, displayFlags);
-            if (display == null) return "系統無法建立私有顯示";
-            int displayId = display.getDisplay().getDisplayId();
+            session.display = manager.createVirtualDisplay("Freeform window private display", width, height, dpi,
+                    session.output, displayFlags);
+            if (session.display == null) return "系統無法建立私有顯示";
+            int displayId = session.display.getDisplay().getDisplayId();
             if (displayId <= 0) return "系統未建立獨立顯示";
             if (Build.VERSION.SDK_INT >= 29 && !ownerContext.getSystemService(ActivityManager.class)
                     .isActivityStartAllowedOnDisplay(ownerContext, displayId, intent)) {
@@ -129,12 +142,12 @@ public final class WindowLauncher extends ILauncher.Stub {
                     if (tasks.displayId.getInt(task) == displayId &&
                             task.baseActivity != null &&
                             component.getPackageName().equals(task.baseActivity.getPackageName())) {
-                        sessionTasks = tasks;
-                        floatingTask = task.taskId;
-                        handoff = new MainWindowHandoff(component.getPackageName(), floatingTask,
+                        session.tasks = tasks;
+                        session.taskId = task.taskId;
+                        session.handoff = new MainWindowHandoff(component.getPackageName(), session.taskId,
                                 before == null ? null : before.topActivity.getPackageName(),
                                 before == null ? -1 : before.taskId);
-                        activeRequest = request;
+                        sessions.put(request, session);
                         opened = true;
                         return "";
                     }
@@ -150,30 +163,28 @@ public final class WindowLauncher extends ILauncher.Stub {
             return "無法開啟小窗；請確認 Shizuku 仍在執行";
         } finally {
             if (command != null) command.destroyForcibly();
-            if (!opened) {
-                if (output == surface) releaseDisplay();
-                else surface.release();
-            }
+            if (!opened) session.release();
             Binder.restoreCallingIdentity(identity);
         }
     }
 
     @Override public synchronized boolean shouldCloseForPhysicalLaunch(int request) {
-        if (!ownsRequest(request) || handoff == null) return false;
+        Session session = authorizedSession(request);
+        if (session == null) return false;
         long identity = Binder.clearCallingIdentity();
         try {
             TaskInfo focused = null;
             boolean moved = false;
-            for (TaskInfo task : sessionTasks.physicalTasks()) {
-                if (task.taskId == floatingTask) moved = true;
-                if (focused == null && sessionTasks.localFocus(task)) focused = task;
+            for (TaskInfo task : session.tasks.physicalTasks()) {
+                if (task.taskId == session.taskId) moved = true;
+                if (focused == null && session.tasks.localFocus(task)) focused = task;
             }
-            return handoff.onPhysicalTasks(moved,
+            return session.handoff.onPhysicalTasks(moved,
                     focused == null ? null : focused.topActivity.getPackageName(),
                     focused == null ? -1 : focused.taskId);
         } catch (Exception ex) {
-            if (!watcherErrorLogged) {
-                watcherErrorLogged = true;
+            if (!session.watcherErrorLogged) {
+                session.watcherErrorLogged = true;
                 Log.w("FreeformWindow", "Could not observe the physical foreground task", ex);
             }
             return false;
@@ -183,47 +194,53 @@ public final class WindowLauncher extends ILauncher.Stub {
     }
 
     @Override public synchronized void resizeVirtual(int request, int width, int height, int dpi) {
-        if (!ownsRequest(request) || !validSize(width, height, dpi)) return;
+        Session session = authorizedSession(request);
+        if (session == null || !validSize(width, height, dpi)) return;
         long identity = Binder.clearCallingIdentity();
-        try { display.resize(width, height, dpi); }
+        try { session.display.resize(width, height, dpi); }
         catch (RuntimeException ex) { Log.w("FreeformWindow", "Could not resize private display", ex); }
         finally { Binder.restoreCallingIdentity(identity); }
     }
 
     @Override public synchronized void forgetVirtual(int request) {
-        if (!ownsRequest(request)) return;
+        Session session = authorizedSession(request);
+        if (session == null) return;
         long identity = Binder.clearCallingIdentity();
-        try { releaseDisplay(); }
+        try { sessions.remove(request); session.release(); }
         finally { Binder.restoreCallingIdentity(identity); }
     }
 
-    private boolean ownsRequest(int request) {
-        return Binder.getCallingUid() == callerUid && request > 0 && request == activeRequest && display != null;
+    private Session authorizedSession(int request) {
+        return Binder.getCallingUid() == callerUid ? sessions.get(request) : null;
     }
 
-    @Override public boolean isImeEditingVirtual(int request) {
-        final int target;
-        synchronized (this) {
-            if (!ownsRequest(request)) return false;
-            target = display.getDisplay().getDisplayId();
-        }
+    @Override public int imeEditingRequest() {
+        if (Binder.getCallingUid() != callerUid) return -1;
         java.lang.Process command = null;
         try {
             command = new ProcessBuilder("/system/bin/dumpsys", "-t", "1", "input_method",
                     "--dump-priority", "CRITICAL")
                     .redirectErrorStream(true).start();
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(command.getInputStream()))) {
-                return ImeTarget.isEditing(reader, target);
+                int target = ImeTarget.editingDisplay(reader);
+                if (target <= 0) return -1;
+                synchronized (this) {
+                    for (Map.Entry<Integer, Session> entry : sessions.entrySet()) {
+                        if (entry.getValue().display.getDisplay().getDisplayId() == target) return entry.getKey();
+                    }
+                }
+                return -1;
             }
         } catch (java.io.IOException ex) {
-            return false;
+            return -1;
         } finally {
             if (command != null) command.destroy();
         }
     }
 
     @Override public synchronized void touchVirtual(int request, int action, float x, float y, long down, long time) {
-        if (!ownsRequest(request) || !Float.isFinite(x) || !Float.isFinite(y) ||
+        Session session = authorizedSession(request);
+        if (session == null || !Float.isFinite(x) || !Float.isFinite(y) ||
                 (action != 0 && action != 1 && action != 2 && action != 3)) return;
         android.view.MotionEvent event = android.view.MotionEvent.obtain(down, time, action, x, y, 0);
         long identity = Binder.clearCallingIdentity();
@@ -237,30 +254,13 @@ public final class WindowLauncher extends ILauncher.Stub {
                 setDisplay = displaySetter;
             }
             event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-            setDisplay.invoke(event, display.getDisplay().getDisplayId());
+            setDisplay.invoke(event, session.display.getDisplay().getDisplayId());
             inject.invoke(inputService, event, 0);
         } catch (Exception ex) {
             Log.w("FreeformWindow", "Virtual touch could not be sent", ex);
         } finally {
             event.recycle();
             Binder.restoreCallingIdentity(identity);
-        }
-    }
-
-    private void releaseDisplay() {
-        activeRequest = -1;
-        sessionTasks = null;
-        handoff = null;
-        floatingTask = -1;
-        watcherErrorLogged = false;
-        if (display != null) {
-            try { display.release(); }
-            catch (RuntimeException ex) { Log.w("FreeformWindow", "Could not release private display", ex); }
-            display = null;
-        }
-        if (output != null) {
-            output.release();
-            output = null;
         }
     }
 
@@ -307,7 +307,8 @@ public final class WindowLauncher extends ILauncher.Stub {
     }
 
     @Override public synchronized void destroy() {
-        releaseDisplay();
+        for (Session session : sessions.values()) session.release();
+        sessions.clear();
         System.exit(0);
     }
 }

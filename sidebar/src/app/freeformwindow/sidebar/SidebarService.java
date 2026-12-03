@@ -32,6 +32,12 @@ import android.view.WindowMetrics;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import rikka.shizuku.Shizuku;
@@ -42,16 +48,17 @@ public final class SidebarService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private WindowManager wm;
-    private FloatingWindow window;
+    private final Map<String, FloatingWindow> windows = new LinkedHashMap<>();
+    private final Set<Integer> watched = new LinkedHashSet<>();
+    private final Map<Integer, Integer> outsideChecks = new HashMap<>();
+    private final Runnable checkOutside = this::checkOutside;
     private LinearLayout panel;
     private TextView tab, restore, bringBack;
     private AppPicker apps;
     private WindowManager.LayoutParams position;
     private boolean expanded, bound, busy, closed;
     private int anchorY;
-    private int watchedRequest = -1;
     private final Runnable checkPhysical = this::checkPhysical;
-    private Runnable checkOutsideInput;
     private Request pending;
     private ILauncher launcher;
     private Shizuku.UserServiceArgs args;
@@ -75,7 +82,7 @@ public final class SidebarService extends Service {
         Request request = pending;
         pending = null;
         disconnect();
-        if (request != null && window.id() == request.id) window.close();
+        if (request != null) closeWindow(request.id);
         note("無法連線到 Shizuku，請確認服務仍在執行。");
     };
     private final Shizuku.OnBinderDeadListener serviceDead = () -> {
@@ -83,7 +90,7 @@ public final class SidebarService extends Service {
         pending = null;
         launcher = null;
         bound = false;
-        window.close();
+        closeWindows();
     };
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -93,7 +100,7 @@ public final class SidebarService extends Service {
             if (pending != null) {
                 Request request = pending;
                 pending = null;
-                if (window.id() == request.id) dispatch(request);
+                if (findWindow(request.id) != null) dispatch(request);
             }
         }
         @Override public void onServiceDisconnected(ComponentName name) {
@@ -106,7 +113,13 @@ public final class SidebarService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         wm = getSystemService(WindowManager.class);
-        window = new FloatingWindow(this, wm, new FloatingWindow.Host() {
+        args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
+                .processNameSuffix("window").daemon(false).version(16);
+        Shizuku.addBinderDeadListener(serviceDead);
+    }
+
+    private FloatingWindow createWindow() {
+        return new FloatingWindow(this, wm, new FloatingWindow.Host() {
             @Override public void start(int id, Surface surface, int width, int height, int dpi, String app) {
                 startWindow(new Request(id, surface, width, height, dpi, app));
             }
@@ -121,28 +134,15 @@ public final class SidebarService extends Service {
                 catch (RemoteException ignored) {}
             }
             @Override public void outside(int id, int revision) {
-                if (checkOutsideInput != null) main.removeCallbacks(checkOutsideInput);
-                checkOutsideInput = () -> {
-                    ILauncher remote = launcher;
-                    if (closed || window.id() != id) return;
-                    worker.execute(() -> {
-                        boolean editing = false;
-                        try { if (remote != null) editing = remote.isImeEditingVirtual(id); }
-                        catch (RemoteException ignored) {}
-                        final boolean imeEditing = editing;
-                        main.post(() -> {
-                            if (!closed) window.onOutsideInput(id, revision, imeEditing);
-                        });
-                    });
-                };
-                // 先讓窗外點擊完成焦點切換，再讀取新的鍵盤輸入對象。
-                main.postDelayed(checkOutsideInput, 90);
+                outsideChecks.put(id, revision);
+                main.removeCallbacks(checkOutside);
+                // 同一個點擊可能同時落在多個小窗外，只查一次鍵盤輸入對象。
+                main.postDelayed(checkOutside, 90);
             }
             @Override public void closed(int id) {
-                if (watchedRequest == id) {
-                    watchedRequest = -1;
-                    main.removeCallbacks(checkPhysical);
-                }
+                watched.remove(id);
+                outsideChecks.remove(id);
+                if (watched.isEmpty()) main.removeCallbacks(checkPhysical);
                 if (pending != null && pending.id == id) {
                     pending = null;
                     main.removeCallbacks(timeout);
@@ -154,9 +154,6 @@ public final class SidebarService extends Service {
             @Override public void error(String text) { note(text); }
             @Override public Rect screen() { return screenBounds(); }
         });
-        args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-                .processNameSuffix("window").daemon(false).version(15);
-        Shizuku.addBinderDeadListener(serviceDead);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
@@ -228,14 +225,14 @@ public final class SidebarService extends Service {
         restore.setGravity(Gravity.CENTER_VERTICAL);
         restore.setPadding(dp(20), 0, dp(12), 0);
         restore.setVisibility(View.GONE);
-        restore.setOnClickListener(v -> { setExpanded(false); window.restore(); });
+        restore.setOnClickListener(v -> { FloatingWindow w = hiddenWindow(true); if (w != null) { setExpanded(false); w.restore(); } });
         panel.addView(restore, new LinearLayout.LayoutParams(-1, dp(44)));
 
         bringBack = label("將小窗移回畫面", 15);
         bringBack.setGravity(Gravity.CENTER_VERTICAL);
         bringBack.setPadding(dp(20), 0, dp(12), 0);
         bringBack.setVisibility(View.GONE);
-        bringBack.setOnClickListener(v -> { setExpanded(false); window.bringIntoView(); });
+        bringBack.setOnClickListener(v -> { FloatingWindow w = hiddenWindow(false); if (w != null) { setExpanded(false); w.bringIntoView(); w.restore(); } });
         panel.addView(bringBack, new LinearLayout.LayoutParams(-1, dp(44)));
 
         apps = new AppPicker(this, getSharedPreferences(MainActivity.PREF, MODE_PRIVATE), component -> {
@@ -245,7 +242,7 @@ public final class SidebarService extends Service {
             } else if (busy || pending != null) {
                 note("正在開啟 App，請稍候");
             } else {
-                window.open(component);
+                openWindow(component);
             }
         });
         apps.onSearchFocusChanged(this::scheduleHide);
@@ -320,9 +317,9 @@ public final class SidebarService extends Service {
             if (panel.isAttachedToWindow()) apps.dismissKeyboard();
             apps.setVisibility(View.GONE);
         }
-        restore.setVisibility(value && window.minimized() ? View.VISIBLE : View.GONE);
-        bringBack.setVisibility(value && !window.minimized() && window.isOffscreen() ? View.VISIBLE : View.GONE);
-        window.suppress(value);
+        restore.setVisibility(value && hiddenWindow(true) != null ? View.VISIBLE : View.GONE);
+        bringBack.setVisibility(value && hiddenWindow(false) != null ? View.VISIBLE : View.GONE);
+        for (FloatingWindow window : windows.values()) window.suppress(value);
         tab.setText(value ? "開啟 App  ›" : "‹");
         tab.setTextSize(value ? 16 : 21);
         tab.setContentDescription(value ? "收合 App 清單" : "開啟 App 清單");
@@ -343,13 +340,13 @@ public final class SidebarService extends Service {
 
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        window.reflow();
+        for (FloatingWindow window : windows.values()) window.reflow();
         if (panel != null) updatePosition();
     }
 
     private void startWindow(Request request) {
         if (!MainActivity.authorized()) {
-            window.close();
+            closeWindow(request.id);
             note("請先啟動 Shizuku 並授權 Freeform window");
             return;
         }
@@ -383,7 +380,8 @@ public final class SidebarService extends Service {
             final String feedback = result;
             main.post(() -> {
                 busy = false;
-                if (closed || window.id() != request.id) {
+                FloatingWindow window = findWindow(request.id);
+                if (closed || window == null) {
                     if (feedback.isEmpty()) {
                         try { remote.forgetVirtual(request.id); } catch (RemoteException ignored) {}
                     }
@@ -392,29 +390,99 @@ public final class SidebarService extends Service {
                 if (feedback.isEmpty()) {
                     window.ready(request.id);
                     apps.remember(request.component);
-                    watchedRequest = request.id;
-                    main.removeCallbacks(checkPhysical);
-                    main.post(checkPhysical);
+                    if (watched.add(request.id) && watched.size() == 1) {
+                        main.removeCallbacks(checkPhysical);
+                        main.post(checkPhysical);
+                    }
                 } else { window.close(); note(feedback); }
             });
         });
     }
 
-    private void checkPhysical() {
-        int request = watchedRequest;
+    private void checkOutside() {
+        if (closed || outsideChecks.isEmpty()) return;
         ILauncher remote = launcher;
-        if (closed || request <= 0 || window.id() != request || remote == null) return;
+        Map<Integer, Integer> revisions = new HashMap<>(outsideChecks);
+        outsideChecks.clear();
         worker.execute(() -> {
-            boolean handoff = false;
-            try { handoff = remote.shouldCloseForPhysicalLaunch(request); }
+            int editing = -1;
+            try { if (remote != null) editing = remote.imeEditingRequest(); }
             catch (RemoteException ignored) {}
-            final boolean close = handoff;
+            final int imeEditing = editing;
             main.post(() -> {
-                if (closed || watchedRequest != request || window.id() != request || launcher != remote) return;
-                if (close) window.close();
-                else main.postDelayed(checkPhysical, 300);
+                if (closed || launcher != remote) return;
+                for (Map.Entry<Integer, Integer> entry : revisions.entrySet()) {
+                    FloatingWindow window = findWindow(entry.getKey());
+                    if (window != null) {
+                        window.onOutsideInput(entry.getKey(), entry.getValue(), imeEditing == entry.getKey());
+                    }
+                }
             });
         });
+    }
+
+    private void checkPhysical() {
+        ILauncher remote = launcher;
+        if (closed || watched.isEmpty() || remote == null) return;
+        ArrayList<Integer> requests = new ArrayList<>(watched);
+        worker.execute(() -> {
+            ArrayList<Integer> handedOff = new ArrayList<>();
+            for (int request : requests) {
+                try { if (remote.shouldCloseForPhysicalLaunch(request)) handedOff.add(request); }
+                catch (RemoteException ignored) { break; }
+            }
+            main.post(() -> {
+                if (closed || launcher != remote) return;
+                for (int request : handedOff) closeWindow(request);
+                main.removeCallbacks(checkPhysical);
+                if (!watched.isEmpty()) main.postDelayed(checkPhysical, 300);
+            });
+        });
+    }
+
+    private FloatingWindow findWindow(int request) {
+        if (request <= 0) return null;
+        for (FloatingWindow window : windows.values()) if (window.id() == request) return window;
+        return null;
+    }
+
+    private void closeWindow(int request) {
+        FloatingWindow window = findWindow(request);
+        if (window != null) window.close();
+    }
+
+    private void closeWindows() {
+        for (FloatingWindow window : windows.values()) window.close();
+        windows.clear();
+    }
+
+    private FloatingWindow hiddenWindow(boolean minimized) {
+        for (FloatingWindow window : windows.values()) {
+            if (window.exists() && (minimized ? window.minimized() : !window.minimized() && window.isOffscreen())) {
+                return window;
+            }
+        }
+        return null;
+    }
+
+    private void openWindow(String component) {
+        windows.values().removeIf(window -> !window.exists());
+        FloatingWindow current = windows.get(component);
+        if (current != null) {
+            current.open(component);
+            return;
+        }
+        if (windows.size() >= WindowLauncher.MAX_WINDOWS) {
+            note("最多同時開啟四個小窗，請先關閉其中一個");
+            return;
+        }
+        FloatingWindow window = createWindow();
+        windows.put(component, window);
+        window.open(component);
+        if (!window.exists()) return;
+        ArrayList<FloatingWindow> visible = new ArrayList<>();
+        for (FloatingWindow item : windows.values()) if (item.exists() && !item.minimized()) visible.add(item);
+        for (int slot = 0; slot < visible.size(); slot++) visible.get(slot).tile(slot, visible.size());
     }
 
     private void disconnect() {
@@ -431,7 +499,7 @@ public final class SidebarService extends Service {
         closed = true;
         main.removeCallbacksAndMessages(null);
         Shizuku.removeBinderDeadListener(serviceDead);
-        window.close();
+        closeWindows();
         disconnect();
         worker.shutdownNow();
         if (panel != null) {

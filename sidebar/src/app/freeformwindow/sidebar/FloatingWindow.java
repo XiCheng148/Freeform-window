@@ -17,10 +17,12 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Own-content-only display: no capture or overlay of the physical status bar. */
 final class FloatingWindow {
     private static final float INACTIVE_OPACITY = 1.0f - 0.85f;
+    private static final AtomicInteger NEXT_REQUEST = new AtomicInteger();
     interface Host {
         void start(int request, Surface surface, int width, int height, int dpi, String app);
         void resize(int request, int width, int height, int dpi);
@@ -36,7 +38,7 @@ final class FloatingWindow {
     private FrameLayout root;
     private WindowManager.LayoutParams params;
     private TextureView content;
-    private int lastRequest, requestId;
+    private int requestId;
     private boolean displayReady;
     private Surface surface;
     private Rect frame, previous;
@@ -148,7 +150,7 @@ final class FloatingWindow {
             bufferW = frame.width(); bufferH = frame.height();
             texture.setDefaultBufferSize(bufferW, bufferH);
             surface = new Surface(texture);
-            requestId = ++lastRequest;
+            requestId = NEXT_REQUEST.incrementAndGet();
             host.start(requestId, surface, bufferW, bufferH, fitDpi(), target);
         } catch (RuntimeException ex) {
             close();
@@ -275,6 +277,23 @@ final class FloatingWindow {
     }
 
     void reflow() { bringIntoView(); }
+
+    void tile(int slot, int count) {
+        if (!exists() || count < 2) return;
+        Rect safe = workspace();
+        int columns = count > 2 || safe.width() > safe.height() ? 2 : 1;
+        int rows = (count + columns - 1) / columns;
+        int col = slot % columns, row = slot / columns;
+        int gap = dp(12);
+        cancelGesture();
+        previous = null;
+        frame.set(safe.left + safe.width() * col / columns + gap,
+                safe.top + safe.height() * row / rows + title + gap,
+                safe.left + safe.width() * (col + 1) / columns - gap,
+                safe.top + safe.height() * (row + 1) / rows - gap);
+        updateLayout();
+        settleDisplay();
+    }
 
     void ready(int request) {
         if (request != requestId || root == null) return;
