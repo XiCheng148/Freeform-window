@@ -89,7 +89,7 @@ final class FloatingWindow {
                 return super.dispatchTouchEvent(event);
             }
         };
-        title = dp(48);
+        title = dp(40);
         edge = dp(26);
         appSurface = new FrameLayout(context);
         content = new TextureView(context);
@@ -99,7 +99,8 @@ final class FloatingWindow {
         row.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable fill = new GradientDrawable();
         fill.setColor(0xf0222b3d);
-        fill.setCornerRadius(dp(8));
+        float radius = dp(8);
+        fill.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
         row.setBackground(fill);
         TextView grip = text("⠿", "拖曳小窗");
         grip.setOnTouchListener(gesture(0));
@@ -107,7 +108,7 @@ final class FloatingWindow {
         button(row,"−","最小化",this::minimize);
         button(row,"□","最大化或還原",this::maximize);
         button(row,"×","關閉小窗",this::close);
-        FrameLayout.LayoutParams bar = new FrameLayout.LayoutParams(-1, title - dp(8));
+        FrameLayout.LayoutParams bar = new FrameLayout.LayoutParams(-1, title);
         bar.leftMargin = edge; bar.rightMargin = edge;
         root.addView(row, bar);
         for (int g : WindowGrips.ALL) {

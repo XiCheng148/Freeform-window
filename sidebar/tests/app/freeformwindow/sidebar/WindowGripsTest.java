@@ -4,9 +4,9 @@ import static app.freeformwindow.sidebar.WindowGrips.*;
 
 public final class WindowGripsTest {
     public static void main(String[] args) {
-        check(600, 450, 26, 48, 10, 8);
-        check(180, 240, 26, 48, 10, 8);
-        check(6, 8, 26, 48, 10, 8);
+        check(600, 450, 26, 40, 10, 8);
+        check(180, 240, 26, 40, 10, 8);
+        check(6, 8, 26, 40, 10, 8);
         if (ALL.length != 8) throw new AssertionError("Expected all sides and corners");
         System.out.println("WindowGrips: four reachable diagonal targets with no edge overlap");
     }
