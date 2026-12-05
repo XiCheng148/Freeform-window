@@ -65,17 +65,17 @@ public final class WindowLauncher extends ILauncher.Stub {
                                                         int dpi, String name) {
         if (context == null) {
             if (surface != null) surface.release();
-            return "無法取得 Shizuku 服務環境，請更新並重新啟動 Shizuku";
+            return "res:ui_could_not_access_shizuku_update_and_restart_shizuku";
         }
         if (Binder.getCallingUid() != callerUid) {
             if (surface != null) surface.release();
-            return "未授權的小窗請求";
+            return "res:ui_unauthorized_window_request";
         }
         ComponentName component = name == null ? null : ComponentName.unflattenFromString(name);
         if (!validComponent(component) || request <= 0 || surface == null || !surface.isValid() ||
                 !validSize(width, height, dpi)) {
             if (surface != null) surface.release();
-            return "無法辨識 App 或小窗尺寸";
+            return "res:ui_invalid_app_or_window_size";
         }
 
         final long identity = Binder.clearCallingIdentity();
@@ -83,7 +83,7 @@ public final class WindowLauncher extends ILauncher.Stub {
         Session session = new Session(surface);
         boolean opened = false;
         try {
-            if (sessions.containsKey(request) || sessions.size() >= MAX_WINDOWS) return "已達小窗數量上限";
+            if (sessions.containsKey(request) || sessions.size() >= MAX_WINDOWS) return "res:ui_window_limit_reached";
             Tasks tasks = new Tasks();
             TaskInfo before = tasks.focusedPhysical();
             // The same UID must create and start activities on the private display.
@@ -104,25 +104,25 @@ public final class WindowLauncher extends ILauncher.Stub {
             }
             session.display = manager.createVirtualDisplay("Freeform window private display", width, height, dpi,
                     session.output, displayFlags);
-            if (session.display == null) return "系統無法建立私有顯示";
+            if (session.display == null) return "res:ui_could_not_create_a_private_display";
             int displayId = session.display.getDisplay().getDisplayId();
-            if (displayId <= 0) return "系統未建立獨立顯示";
+            if (displayId <= 0) return "res:ui_no_independent_display_was_created";
             if (Build.VERSION.SDK_INT >= 29 && !ownerContext.getSystemService(ActivityManager.class)
                     .isActivityStartAllowedOnDisplay(ownerContext, displayId, intent)) {
-                return "系統不允許此 App 在獨立顯示上啟動";
+                return "res:ui_the_system_does_not_allow_this_app_on_an_independent_display";
             }
 
             if (existing >= 0) {
                 // 按工作 ID 還原最近使用的工作，保留原本的頁面，不再送出 Launcher Intent。
-                if (!tasks.startRecent(existing, displayId)) return "系統無法將既有 App 移入小窗";
+                if (!tasks.startRecent(existing, displayId)) return "res:ui_could_not_move_the_existing_app_into_a_window";
             } else {
                 command = new ProcessBuilder("/system/bin/am", "start", "-W", "--user", "current",
                         "--display", Integer.toString(displayId),
                         "-f", "0x" + Integer.toHexString(FLOATING_LAUNCH_FLAGS),
                         "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
                         "-n", component.flattenToString()).redirectErrorStream(true).start();
-                if (!command.waitFor(7, TimeUnit.SECONDS)) return "小窗開啟逾時";
-                if (command.exitValue() != 0) return "此 App 或系統不允許在小窗啟動";
+                if (!command.waitFor(7, TimeUnit.SECONDS)) return "res:ui_opening_the_window_timed_out";
+                if (command.exitValue() != 0) return "res:ui_this_app_or_system_does_not_allow_windowed_launch";
             }
             for (int i = 0; i < 8; i++) {
                 for (TaskInfo task : tasks.onDisplay(displayId)) {
@@ -141,14 +141,14 @@ public final class WindowLauncher extends ILauncher.Stub {
                 }
                 Thread.sleep(120);
             }
-            return existing >= 0 ? "系統未將既有 App 移入小窗"
-                    : "系統或此 App 未允許在獨立顯示上開啟小窗";
+            return existing >= 0 ? "res:ui_the_system_did_not_move_the_existing_app_into_the_window"
+                    : "res:ui_this_app_could_not_open_on_an_independent_display";
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            return "小窗開啟已中斷";
+            return "res:ui_opening_the_window_was_interrupted";
         } catch (Exception ex) {
             Log.w("FreeformWindow", "Could not create or launch on a private display", ex);
-            return "無法開啟小窗；請確認 Shizuku 仍在執行";
+            return "res:ui_could_not_open_the_window_check_that_shizuku_is_running";
         } finally {
             if (command != null) command.destroyForcibly();
             if (!opened) session.release();

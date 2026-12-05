@@ -83,7 +83,7 @@ public final class SidebarService extends Service {
         pending = null;
         disconnect();
         if (request != null) closeWindow(request.id);
-        note("無法連線到 Shizuku，請確認服務仍在執行。");
+        note(getString(R.string.ui_could_not_connect_to_shizuku_check_that_it_is_running));
     };
     private final Shizuku.OnBinderDeadListener serviceDead = () -> {
         main.removeCallbacks(timeout);
@@ -114,7 +114,7 @@ public final class SidebarService extends Service {
         super.onCreate();
         wm = getSystemService(WindowManager.class);
         args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-                .processNameSuffix("window").daemon(false).version(17);
+                .processNameSuffix("window").daemon(false).version(18);
         Shizuku.addBinderDeadListener(serviceDead);
     }
 
@@ -162,13 +162,13 @@ public final class SidebarService extends Service {
             return START_NOT_STICKY;
         }
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel("sidebar", "側邊小窗", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel("sidebar", getString(R.string.ui_floating_windows), NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, SidebarService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         startForeground(4, new Notification.Builder(this, "sidebar")
-                .setSmallIcon(R.drawable.ic_window).setContentTitle("側邊小窗已啟用")
-                .setContentText("點畫面右側的小標籤選擇 App").setContentIntent(open)
-                .addAction(new Notification.Action.Builder(null, "隱藏", stop).build()).setOngoing(true).build());
+                .setSmallIcon(R.drawable.ic_window).setContentTitle(getString(R.string.ui_sidebar_enabled))
+                .setContentText(getString(R.string.ui_tap_the_tab_on_the_right_to_choose_an_app)).setContentIntent(open)
+                .addAction(new Notification.Action.Builder(null, getString(R.string.ui_hide), stop).build()).setOngoing(true).build());
         if (panel == null) createPanel();
         return START_NOT_STICKY;
     }
@@ -221,14 +221,14 @@ public final class SidebarService extends Service {
         tab = label("‹", 21);
         tab.setGravity(Gravity.CENTER);
         panel.addView(tab, new LinearLayout.LayoutParams(-1, dp(48)));
-        restore = label("還原最小化的小窗", 15);
+        restore = label(getString(R.string.ui_restore_minimized_window), 15);
         restore.setGravity(Gravity.CENTER_VERTICAL);
         restore.setPadding(dp(20), 0, dp(12), 0);
         restore.setVisibility(View.GONE);
         restore.setOnClickListener(v -> { FloatingWindow w = hiddenWindow(true); if (w != null) { setExpanded(false); w.restore(); } });
         panel.addView(restore, new LinearLayout.LayoutParams(-1, dp(44)));
 
-        bringBack = label("將小窗移回畫面", 15);
+        bringBack = label(getString(R.string.ui_bring_window_on_screen), 15);
         bringBack.setGravity(Gravity.CENTER_VERTICAL);
         bringBack.setPadding(dp(20), 0, dp(12), 0);
         bringBack.setVisibility(View.GONE);
@@ -238,9 +238,9 @@ public final class SidebarService extends Service {
         apps = new AppPicker(this, getSharedPreferences(MainActivity.PREF, MODE_PRIVATE), component -> {
             setExpanded(false);
             if (!MainActivity.authorized()) {
-                note("請先啟動 Shizuku 並授權 Freeform window");
+                note(getString(R.string.ui_start_shizuku_and_authorize_freeform_window));
             } else if (busy || pending != null) {
-                note("正在開啟 App，請稍候");
+                note(getString(R.string.ui_opening_app));
             } else {
                 openWindow(component);
             }
@@ -291,7 +291,7 @@ public final class SidebarService extends Service {
         });
         setExpanded(false);
         try { wm.addView(panel, position); }
-        catch (RuntimeException ex) { panel = null; note("無法顯示側邊按鈕"); stopSelf(); }
+        catch (RuntimeException ex) { panel = null; note(getString(R.string.ui_could_not_show_the_sidebar)); stopSelf(); }
     }
 
     private TextView label(String text, int size) {
@@ -320,9 +320,9 @@ public final class SidebarService extends Service {
         restore.setVisibility(value && hiddenWindow(true) != null ? View.VISIBLE : View.GONE);
         bringBack.setVisibility(value && hiddenWindow(false) != null ? View.VISIBLE : View.GONE);
         for (FloatingWindow window : windows.values()) window.suppress(value);
-        tab.setText(value ? "開啟 App  ›" : "‹");
+        tab.setText(value ? getString(R.string.ui_open_app) : "‹");
         tab.setTextSize(value ? 16 : 21);
-        tab.setContentDescription(value ? "收合 App 清單" : "開啟 App 清單");
+        tab.setContentDescription(value ? getString(R.string.ui_collapse_app_list) : getString(R.string.ui_open_app_list));
         position.width = dp(value ? 236 : 26);
         position.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | (value ? WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
@@ -347,7 +347,7 @@ public final class SidebarService extends Service {
     private void startWindow(Request request) {
         if (!MainActivity.authorized()) {
             closeWindow(request.id);
-            note("請先啟動 Shizuku 並授權 Freeform window");
+            note(getString(R.string.ui_start_shizuku_and_authorize_freeform_window));
             return;
         }
         if (launcher != null && launcher.asBinder().isBinderAlive()) {
@@ -376,7 +376,7 @@ public final class SidebarService extends Service {
                 result = remote.openVirtual(request.id, request.surface, request.width,
                         request.height, request.dpi, request.component);
             }
-            catch (RemoteException ex) { result = "Shizuku 連線中斷，請重試。"; }
+            catch (RemoteException ex) { result = getString(R.string.ui_shizuku_disconnected_try_again); }
             final String feedback = result;
             main.post(() -> {
                 busy = false;
@@ -395,9 +395,15 @@ public final class SidebarService extends Service {
                         main.removeCallbacks(checkPhysical);
                         main.post(checkPhysical);
                     }
-                } else { window.close(); note(feedback); }
+                } else { window.close(); note(launchFeedback(feedback)); }
             });
         });
+    }
+
+    private String launchFeedback(String feedback) {
+        if (!feedback.startsWith("res:")) return feedback;
+        int id = getResources().getIdentifier(feedback.substring(4), "string", getPackageName());
+        return id == 0 ? getString(R.string.ui_opening_the_window_was_interrupted) : getString(id);
     }
 
     private void keepSidebarAboveWindows() {
@@ -410,7 +416,7 @@ public final class SidebarService extends Service {
         } catch (RuntimeException ex) {
             if (!panel.isAttachedToWindow()) {
                 panel = null;
-                note("無法重新顯示側邊按鈕，請重新啟用側邊欄");
+                note(getString(R.string.ui_could_not_restore_the_sidebar_enable_it_again));
                 stopSelf();
             }
         }
@@ -490,7 +496,7 @@ public final class SidebarService extends Service {
             return;
         }
         if (windows.size() >= WindowLauncher.MAX_WINDOWS) {
-            note("最多同時開啟四個小窗，請先關閉其中一個");
+            note(getString(R.string.ui_close_a_window_first_up_to_four_can_be_open));
             return;
         }
         FloatingWindow window = createWindow();

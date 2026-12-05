@@ -102,19 +102,19 @@ final class FloatingWindow {
         float radius = dp(8);
         fill.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
         row.setBackground(fill);
-        TextView grip = text("⠿", "拖曳小窗");
+        TextView grip = text("⠿", context.getString(R.string.ui_drag_window));
         grip.setOnTouchListener(gesture(0));
         row.addView(grip, new LinearLayout.LayoutParams(0, -1, 1));
-        button(row,"−","最小化",this::minimize);
-        button(row,"□","最大化或還原",this::maximize);
-        button(row,"×","關閉小窗",this::close);
+        button(row,"−",context.getString(R.string.ui_minimize),this::minimize);
+        button(row,"□",context.getString(R.string.ui_maximize_or_restore),this::maximize);
+        button(row,"×",context.getString(R.string.ui_close_window),this::close);
         FrameLayout.LayoutParams bar = new FrameLayout.LayoutParams(-1, title);
         bar.leftMargin = edge; bar.rightMargin = edge;
         root.addView(row, bar);
         for (int g : WindowGrips.ALL) {
             View hit = new View(context);
             hit.setTag(g);
-            hit.setContentDescription(WindowGrips.diagonal(g) ? "拖曳角落以調整寬高" : "拖曳邊框以調整大小");
+            hit.setContentDescription(WindowGrips.diagonal(g) ? context.getString(R.string.ui_drag_corner_to_resize) : context.getString(R.string.ui_drag_edge_to_resize));
             hit.setOnTouchListener(gesture(g));
             root.addView(hit);
         }
@@ -143,7 +143,7 @@ final class FloatingWindow {
         showState();
         updateLayout();
         try { wm.addView(root, params); }
-        catch (RuntimeException ex) { close(); host.error("無法顯示小窗"); }
+        catch (RuntimeException ex) { close(); host.error(context.getString(R.string.ui_could_not_show_the_window)); }
     }
 
     private void startDisplay(SurfaceTexture texture) {
@@ -156,7 +156,7 @@ final class FloatingWindow {
             host.start(requestId, surface, bufferW, bufferH, fitDpi(), target);
         } catch (RuntimeException ex) {
             close();
-            host.error("此系統無法建立小窗");
+            host.error(context.getString(R.string.ui_this_system_could_not_create_a_window));
         }
     }
 
@@ -319,7 +319,7 @@ final class FloatingWindow {
             content.getSurfaceTexture().setDefaultBufferSize(w,h);
             host.resize(requestId, w, h, fitDpi());
             bufferW=w; bufferH=h;
-        } catch (RuntimeException ex) { host.error("系統未接受小窗的新尺寸"); }
+        } catch (RuntimeException ex) { host.error(context.getString(R.string.ui_the_system_rejected_the_new_window_size)); }
     }
 
     private int fitDpi() {

@@ -28,11 +28,11 @@ public final class MainActivity extends Activity {
     private boolean requesting;
     private final Runnable requestTimeout = () -> { requesting = false; refresh(); };
     private enum Access {
-        CONNECTING("正在確認連線"), OFFLINE("未連線"), INCOMPATIBLE("版本過舊"),
-        REQUIRED("尚未授權"), OUT_OF_SYNC("已授權，但服務尚未確認"),
-        GRANTED("已授權"), ERROR("無法確認授權");
-        final String label;
-        Access(String label) { this.label = label; }
+        CONNECTING(R.string.ui_connecting), OFFLINE(R.string.ui_disconnected), INCOMPATIBLE(R.string.ui_version_too_old),
+        REQUIRED(R.string.ui_not_authorized), OUT_OF_SYNC(R.string.ui_granted_but_not_confirmed_by_the_service),
+        GRANTED(R.string.ui_authorized), ERROR(R.string.ui_could_not_verify_authorization);
+        final int label;
+        Access(int label) { this.label = label; }
     }
     private final Runnable reconnect = new Runnable() {
         @Override public void run() {
@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
             refresh();
             if (authorized()) return;
             if (--remainingChecks > 0) main.postDelayed(this, 250);
-            else notice("Shizuku 尚未確認授權。請到 Shizuku 的「已授權的應用程式」確認 Freeform window 是否已開啟。");
+            else notice(getString(R.string.ui_shizuku_has_not_confirmed_authorization_check_freeform_window_in_shizuku_s_authorized_apps));
         }
     };
     private final Shizuku.OnBinderReceivedListener received = this::refresh;
@@ -65,7 +65,7 @@ public final class MainActivity extends Activity {
             remainingChecks = RETRY_LIMIT;
             main.post(verifyGrant);
         } else {
-            notice("未取得 Shizuku 授權。可在 Shizuku 的「已授權的應用程式」中確認。");
+            notice(getString(R.string.ui_shizuku_authorization_was_not_granted_check_the_authorized_apps_list_in_shizuku));
         }
     };
 
@@ -103,29 +103,29 @@ public final class MainActivity extends Activity {
         scroll.addView(content);
         setContentView(scroll);
         text(content, "FREEFORM WINDOW", 13, 0xffb6cbff).setLetterSpacing(0.14f);
-        text(content, "側邊小窗", 34, Color.WHITE).setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        text(content, getString(R.string.ui_floating_windows), 34, Color.WHITE).setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         LinearLayout controls = section(content);
-        text(controls, "小窗控制", 20, Color.WHITE);
-        text(controls, "點右側的 ‹ 選擇 App。拖曳標題列可移動，拖曳外框可縮放。", 15, 0xffd0d6e4);
-        Button show = button(controls, "顯示側邊按鈕", this::enable);
+        text(controls, getString(R.string.ui_window_controls), 20, Color.WHITE);
+        text(controls, getString(R.string.ui_tap_on_the_right_to_choose_an_app_drag_the_title_bar_to_move_drag_the_edges_to_resize), 15, 0xffd0d6e4);
+        Button show = button(controls, getString(R.string.ui_show_sidebar), this::enable);
         show.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffb6cbff));
         show.setTextColor(0xff15274b);
-        button(controls, "隱藏側邊按鈕", () -> {
+        button(controls, getString(R.string.ui_hide_sidebar), () -> {
             stopService(new Intent(this, SidebarService.class));
-            Toast.makeText(this, "已隱藏側邊按鈕", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.ui_sidebar_hidden), Toast.LENGTH_SHORT).show();
         });
         LinearLayout permissions = section(content);
-        text(permissions, "權限與連線", 20, Color.WHITE);
+        text(permissions, getString(R.string.ui_permissions_connection), 20, Color.WHITE);
         status = text(permissions, "", 15, 0xffd0d6e4);
-        button(permissions, "允許顯示在其他 App 上層", () -> {
+        button(permissions, getString(R.string.ui_allow_display_over_other_apps), () -> {
             if (Settings.canDrawOverlays(this)) return;
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
         });
-        shizukuButton = button(permissions, "授權 Shizuku", this::requestShizuku);
+        shizukuButton = button(permissions, getString(R.string.ui_authorize_shizuku), this::requestShizuku);
         LinearLayout release = section(content);
-        text(release, "版本更新", 20, Color.WHITE);
+        text(release, getString(R.string.ui_updates), 20, Color.WHITE);
         updates = new AppUpdates(this);
-        updates.attach(button(release, "檢查更新", updates::action));
+        updates.attach(button(release, getString(R.string.ui_check_for_updates), updates::action));
         Shizuku.addBinderReceivedListenerSticky(received);
         Shizuku.addBinderDeadListener(dead);
         Shizuku.addRequestPermissionResultListener(result);
@@ -157,7 +157,7 @@ public final class MainActivity extends Activity {
     }
     private void enable() {
         if (!Settings.canDrawOverlays(this) || !authorized()) {
-            Toast.makeText(this, "請先完成上層顯示與 Shizuku 授權。", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, getString(R.string.ui_allow_overlays_and_authorize_shizuku_first), Toast.LENGTH_LONG).show();
             return;
         }
         startForegroundService(new Intent(this, SidebarService.class));
@@ -177,20 +177,20 @@ public final class MainActivity extends Activity {
             state = Access.CONNECTING;
             main.postDelayed(reconnect, 250);
         }
-        status.setText("上層顯示：" + (Settings.canDrawOverlays(this) ? "已允許" : "未允許") +
-                "\nShizuku：" + state.label);
+        status.setText(getString(R.string.ui_display_over_other_apps) + (Settings.canDrawOverlays(this) ? getString(R.string.ui_allowed) : getString(R.string.ui_not_allowed)) +
+                "\nShizuku: " + getString(state.label));
         shizukuButton.setEnabled(state != Access.CONNECTING && !requesting);
     }
     private void requestShizuku() {
         Access state = access();
         if (state == Access.GRANTED || requesting) return;
         if (state != Access.REQUIRED) {
-            notice("請先開啟 Shizuku 並確認服務正在執行（需 v13 以上）。");
+            notice(getString(R.string.ui_start_shizuku_and_make_sure_it_is_running_v13_or_newer));
             return;
         }
         try {
             if (Shizuku.shouldShowRequestPermissionRationale()) {
-                notice("請到 Shizuku 的「已授權的應用程式」開啟 Freeform window 的授權。");
+                notice(getString(R.string.ui_enable_freeform_window_in_shizuku_s_authorized_apps));
                 return;
             }
             requesting = true;
@@ -201,7 +201,7 @@ public final class MainActivity extends Activity {
             requesting = false;
             refresh();
             Log.w("FreeformWindow", "Cannot request Shizuku authorization", ex);
-            notice("無法向 Shizuku 送出授權請求，請確認服務正在執行。");
+            notice(getString(R.string.ui_could_not_request_shizuku_authorization_check_that_the_service_is_running));
         }
     }
     private void notice(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }

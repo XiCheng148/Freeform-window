@@ -68,7 +68,7 @@ final class AppUpdates {
 
     void check(boolean manual) {
         if (closed || busy || awaitingInstall || dialog != null) return;
-        busy(true, "正在檢查更新…");
+        busy(true, activity.getString(R.string.ui_checking_for_updates));
         WORK.execute(() -> {
             Release result = null;
             boolean failed = false;
@@ -84,13 +84,13 @@ final class AppUpdates {
                 busy(false, null);
                 if (!foreground) return;
                 if (update == null) {
-                    if (manual) note(error ? "無法連線至 GitHub，請稍後再試。" : "目前已是最新正式版。");
+                    if (manual) note(error ? activity.getString(R.string.ui_could_not_reach_github_try_again_later) : activity.getString(R.string.ui_you_have_the_latest_stable_version));
                 } else {
                     dialog = new AlertDialog.Builder(activity)
-                            .setTitle("有新版 " + update.tag)
-                            .setMessage("要下載並覆蓋安裝 GitHub 上的正式版嗎？")
-                            .setNegativeButton("暫不更新", null)
-                            .setPositiveButton("更新", (d, which) -> download(update))
+                            .setTitle(activity.getString(R.string.ui_update_available) + update.tag)
+                            .setMessage(activity.getString(R.string.ui_download_and_install_the_stable_release_from_github))
+                            .setNegativeButton(activity.getString(R.string.ui_not_now), null)
+                            .setPositiveButton(activity.getString(R.string.ui_update), (d, which) -> download(update))
                             .create();
                     dialog.setOnDismissListener(d -> dialog = null);
                     dialog.show();
@@ -100,7 +100,7 @@ final class AppUpdates {
     }
 
     private void download(Release update) {
-        busy(true, "正在下載 " + update.tag + "…");
+        busy(true, activity.getString(R.string.ui_downloading) + update.tag + "…");
         WORK.execute(() -> {
             boolean good = false;
             File target = UpdateApkProvider.file(activity);
@@ -133,9 +133,9 @@ final class AppUpdates {
             activity.runOnUiThread(() -> {
                 if (closed) return;
                 busy(false, null);
-                if (!success) { note("無法下載或驗證更新，請稍後重試。"); return; }
+                if (!success) { note(activity.getString(R.string.ui_could_not_download_or_verify_the_update_try_again_later)); return; }
                 available = update;
-                button.setText("安裝 " + update.tag);
+                button.setText(activity.getString(R.string.ui_install) + update.tag);
                 if (foreground) install();
             });
         });
@@ -146,7 +146,7 @@ final class AppUpdates {
         awaitingInstall = true;
         try {
             if (!activity.getPackageManager().canRequestPackageInstalls()) {
-                note("請允許 Freeform window 安裝未知的應用程式，再返回繼續。");
+                note(activity.getString(R.string.ui_allow_freeform_window_to_install_unknown_apps_then_return_here));
                 activity.startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + activity.getPackageName())), ALLOW_INSTALL);
                 return;
@@ -156,7 +156,7 @@ final class AppUpdates {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), INSTALL);
         } catch (RuntimeException ex) {
             awaitingInstall = false;
-            note("無法開啟 Android 安裝程式。");
+            note(activity.getString(R.string.ui_could_not_open_the_android_installer));
         }
     }
 
@@ -180,7 +180,7 @@ final class AppUpdates {
     private void busy(boolean busy, String text) {
         this.busy = busy;
         button.setEnabled(!busy);
-        button.setText(busy ? text : "檢查更新");
+        button.setText(busy ? text : activity.getString(R.string.ui_check_for_updates));
     }
 
     private void note(String text) { Toast.makeText(activity, text, Toast.LENGTH_LONG).show(); }

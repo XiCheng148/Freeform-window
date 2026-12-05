@@ -56,7 +56,7 @@ final class AppPicker extends LinearLayout {
         search.setTextSize(15);
         search.setTextColor(0xffedf2ff);
         search.setHintTextColor(0xffbec9df);
-        search.setHint("搜尋 App");
+        search.setHint(getContext().getString(R.string.ui_search_apps));
         search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         search.setPadding(dp(12), 0, dp(12), 0);
@@ -67,7 +67,7 @@ final class AppPicker extends LinearLayout {
         addView(search, new LayoutParams(-1, dp(44)));
 
         empty = new TextView(context);
-        empty.setText("找不到符合的 App");
+        empty.setText(getContext().getString(R.string.ui_no_matching_apps));
         empty.setTextColor(0xffc6d0e1);
         empty.setGravity(Gravity.CENTER);
         addView(empty, new LayoutParams(-1, dp(76)));
@@ -145,14 +145,14 @@ final class AppPicker extends LinearLayout {
             for (String name : prefs.getString(RECENTS, "").split("\n")) {
                 for (Entry entry : entries) {
                     if (entry.packageName.equals(name) && recentlyUsed.add(name)) {
-                        if (rows.isEmpty()) rows.add(Entry.header("最近使用"));
+                        if (rows.isEmpty()) rows.add(Entry.header(getContext().getString(R.string.ui_recently_used)));
                         rows.add(entry);
                         break;
                     }
                 }
             }
             if (recentlyUsed.size() < entries.size()) {
-                if (!recentlyUsed.isEmpty()) rows.add(Entry.header("所有 App"));
+                if (!recentlyUsed.isEmpty()) rows.add(Entry.header(getContext().getString(R.string.ui_all_apps)));
                 for (Entry entry : entries) {
                     if (!recentlyUsed.contains(entry.packageName)) rows.add(entry);
                 }
