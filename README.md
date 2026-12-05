@@ -15,6 +15,10 @@ Freeform window 是一款 Android 側邊小窗工具。從螢幕右側選擇 App
 
 **更新請直接覆蓋安裝，不要先解除安裝。** 開啟新版後，等「正在確認連線」結束即可使用既有授權，平常不用重啟 Shizuku。
 
+## 介面語言
+
+自 v0.7.10 起，介面會跟隨 Android 語言設定，支援**繁體中文、簡體中文及英文**；未支援的語言以英文顯示。若切換語言時側邊欄已啟用，請重新啟用側邊欄，讓已顯示的文字刷新。
+
 ## 小窗操作
 
 新增小窗時，可見的小窗會並排或排成格狀，之後仍可各自調整。再次選擇同一個 App 會還原現有小窗；若 App 已在 Android 的最近使用清單，會沿用原本的工作，不會另開一份。
@@ -38,11 +42,13 @@ Freeform window 是一款 Android 側邊小窗工具。從螢幕右側選擇 App
 | --- | --- |
 | **Pixel 9 Pro XL** · Android 17 · 無線偵錯 | 覆蓋更新保留授權、直向同時開啟計算機與 AyuGram；橫向反覆開啟 AyuGram，修正後未再重現小窗閃暗或跳全螢幕。見 [v0.7.2](sidebar/RELEASE-v0.7.2.md) 與 [v0.7.3](sidebar/RELEASE-v0.7.3.md)。 |
 | **OnePlus PJE110** · Root | 四個小窗同時開啟、切回主畫面只關閉對應小窗、Gboard 浮動鍵盤的透明度切換，以及覆蓋更新保留授權。見 [v0.6.8](sidebar/RELEASE-v0.6.8.md)、[v0.7.0](sidebar/RELEASE-v0.7.0.md) 與 [v0.7.1](sidebar/RELEASE-v0.7.1.md)。 |
+| **OnePlus 8 Pro（IN2020）** · Android 13 · Root | 從側邊欄開啟計算機小窗，主螢幕保持原畫面，沒有跳成全螢幕。見 [v0.7.11](sidebar/RELEASE-v0.7.11.md)。 |
 
 App 在自己的私有虛擬顯示上執行，不鏡像主螢幕，也不變更全域狀態列或 DPI 設定。背景原本隱藏的狀態列不會因開小窗而顯示。小窗支援單指操作；是否能開啟特定 App、顯示受保護內容或使用軟鍵盤，取決於系統、App 與輸入法。舊版 Android 原生小窗模式已停用；若舊小窗仍留在畫面上，請先關閉它。
 
 ## 常見問題
 
+- **Android 13 使用 Shizuku Root，清單能打開但選 App 沒有小窗**：先覆蓋更新至 v0.7.11 以上。新版在此模式下由 Freeform window 建立自己的私有顯示，Shizuku 負責啟動小窗內的 App。
 - **Shizuku 顯示「尚未授權」或「已授權，但服務尚未確認」**：到 Shizuku 的 **應用程式管理**確認 Freeform window 已獲准。若清單沒有這個 App，再停止並重新啟動 Shizuku 後授權。重啟會暫時中斷其他正在使用 Shizuku 的 App。
 - **Pixel 顯示「此顯示不屬於 Freeform window」**：更新到最新正式版。自 v0.6.3 起，私有顯示與 App 啟動都由同一個已授權的 Shizuku 服務處理，修正舊版在無線偵錯下的顯示擁有者不一致問題。
 - **顯示「系統未將既有 App 移入小窗」**：此裝置未能將原本的工作移到獨立顯示。Freeform window 不會再開另一份；你仍可從系統的最近使用清單回到原本的 App。
@@ -52,7 +58,7 @@ App 在自己的私有虛擬顯示上執行，不鏡像主螢幕，也不變更�
 在 Windows 準備 **PowerShell 7、JDK 17 以上、Android SDK Platform 36、Build Tools 36.0.0、NDK 28.2.13676358**，然後在專案根目錄執行：
 
 ~~~powershell
-./sidebar/build.ps1 -Sdk 'C:AndroidSdk'
+./sidebar/build.ps1 -Sdk 'C:\Android\Sdk'
 ~~~
 
 APK 會輸出到 `dist/`，包含 `arm64-v8a` 與 `x86_64`，由本機測試金鑰簽署。APK 建置與執行不需要 Python。使用 `-GeometryTest` 可一併在 `sidebar/out/` 建置 ARM64 幾何測試程式。
