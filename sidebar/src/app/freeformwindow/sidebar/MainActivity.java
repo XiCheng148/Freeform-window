@@ -5,6 +5,8 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.*;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
@@ -85,6 +87,14 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(0xff141923);
         getWindow().setNavigationBarColor(0xff141923);
         ScrollView scroll = new ScrollView(this);
+        if (Build.VERSION.SDK_INT >= 30) {
+            scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(
+                        android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
+            });
+        }
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(24),dp(32),dp(24),dp(24));
@@ -92,25 +102,46 @@ public final class MainActivity extends Activity {
         content.setBackgroundColor(0xff141923);
         scroll.addView(content);
         setContentView(scroll);
-        text(content, "Freeform window", 31, Color.WHITE);
-        text(content, "側邊小窗", 22, 0xffb6cbff);
-        text(content, "點右側小標籤選擇 App。拖曳小窗上方的六點可移動，拖曳外側的邊或角落可調整大小。", 16, 0xffd0d6e4);
-        status = text(content, "", 16, 0xffd0d6e4);
-        button(content, "允許顯示在其他 App 上層", () -> {
-            if (Settings.canDrawOverlays(this)) return;
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
-        });
-        shizukuButton = button(content, "授權 Shizuku", this::requestShizuku);
-        button(content, "顯示側邊按鈕", this::enable);
-        button(content, "隱藏側邊按鈕", () -> {
+        text(content, "FREEFORM WINDOW", 13, 0xffb6cbff).setLetterSpacing(0.14f);
+        text(content, "側邊小窗", 34, Color.WHITE).setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        LinearLayout controls = section(content);
+        text(controls, "小窗控制", 20, Color.WHITE);
+        text(controls, "點右側的 ‹ 選擇 App。拖曳標題列可移動，拖曳外框可縮放。", 15, 0xffd0d6e4);
+        Button show = button(controls, "顯示側邊按鈕", this::enable);
+        show.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffb6cbff));
+        show.setTextColor(0xff15274b);
+        button(controls, "隱藏側邊按鈕", () -> {
             stopService(new Intent(this, SidebarService.class));
             Toast.makeText(this, "已隱藏側邊按鈕", Toast.LENGTH_SHORT).show();
         });
+        LinearLayout permissions = section(content);
+        text(permissions, "權限與連線", 20, Color.WHITE);
+        status = text(permissions, "", 15, 0xffd0d6e4);
+        button(permissions, "允許顯示在其他 App 上層", () -> {
+            if (Settings.canDrawOverlays(this)) return;
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+        });
+        shizukuButton = button(permissions, "授權 Shizuku", this::requestShizuku);
+        LinearLayout release = section(content);
+        text(release, "版本更新", 20, Color.WHITE);
         updates = new AppUpdates(this);
-        updates.attach(button(content, "檢查更新", updates::action));
+        updates.attach(button(release, "檢查更新", updates::action));
         Shizuku.addBinderReceivedListenerSticky(received);
         Shizuku.addBinderDeadListener(dead);
         Shizuku.addRequestPermissionResultListener(result);
+    }
+    private LinearLayout section(LinearLayout root) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(16), dp(18), dp(14));
+        GradientDrawable surface = new GradientDrawable();
+        surface.setColor(0xff202738);
+        surface.setCornerRadius(dp(20));
+        panel.setBackground(surface);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(12);
+        root.addView(panel, params);
+        return panel;
     }
     private TextView text(LinearLayout root, String s, int size, int color) {
         TextView v = new TextView(this);
@@ -147,7 +178,7 @@ public final class MainActivity extends Activity {
             main.postDelayed(reconnect, 250);
         }
         status.setText("上層顯示：" + (Settings.canDrawOverlays(this) ? "已允許" : "未允許") +
-                "　｜　Shizuku：" + state.label);
+                "\nShizuku：" + state.label);
         shizukuButton.setEnabled(state != Access.CONNECTING && !requesting);
     }
     private void requestShizuku() {
