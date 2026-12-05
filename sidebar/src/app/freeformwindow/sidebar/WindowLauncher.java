@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 public final class WindowLauncher extends ILauncher.Stub {
+    static final String PRIVATE_DISPLAY_NAME = "Freeform window private display";
     // DisplayManager 的系統旗標：移除虛擬顯示時，不把它的工作移到主螢幕。
     private static final int DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
     private static final int TRUSTED_DISPLAY = 1 << 10;
@@ -36,6 +37,7 @@ public final class WindowLauncher extends ILauncher.Stub {
     private static final class Session {
         final Surface output;
         VirtualDisplay display;
+        int displayId;
         Tasks tasks;
         MainWindowHandoff handoff;
         int taskId;
@@ -46,7 +48,7 @@ public final class WindowLauncher extends ILauncher.Stub {
         void release() {
             try { if (display != null) display.release(); }
             catch (RuntimeException ex) { Log.w("FreeformWindow", "Could not release private display", ex); }
-            finally { output.release(); }
+            finally { if (output != null) output.release(); }
         }
     }
     private Object inputService;
@@ -62,7 +64,7 @@ public final class WindowLauncher extends ILauncher.Stub {
     }
 
     @Override public synchronized String openVirtual(int request, Surface surface, int width, int height,
-                                                        int dpi, String name) {
+                                                        int dpi, String name, int appDisplayId) {
         if (context == null) {
             if (surface != null) surface.release();
             return "res:ui_could_not_access_shizuku_update_and_restart_shizuku";
@@ -72,7 +74,9 @@ public final class WindowLauncher extends ILauncher.Stub {
             return "res:ui_unauthorized_window_request";
         }
         ComponentName component = name == null ? null : ComponentName.unflattenFromString(name);
-        if (!validComponent(component) || request <= 0 || surface == null || !surface.isValid() ||
+        boolean appOwned = appDisplayId > 0 && Build.VERSION.SDK_INT == 33 && Process.myUid() == 0;
+        if (!validComponent(component) || request <= 0 ||
+                (appOwned ? surface != null : appDisplayId != -1 || surface == null || !surface.isValid()) ||
                 !validSize(width, height, dpi)) {
             if (surface != null) surface.release();
             return "res:ui_invalid_app_or_window_size";
@@ -102,11 +106,26 @@ public final class WindowLauncher extends ILauncher.Stub {
                 displayFlags |= TRUSTED_DISPLAY;
                 if (Build.VERSION.SDK_INT >= 34) displayFlags |= OWN_FOCUS;
             }
-            session.display = manager.createVirtualDisplay("Freeform window private display", width, height, dpi,
-                    session.output, displayFlags);
-            if (session.display == null) return "res:ui_could_not_create_a_private_display";
-            int displayId = session.display.getDisplay().getDisplayId();
+            int displayId;
+            if (appOwned) {
+                android.view.Display target = manager.getDisplay(appDisplayId);
+                if (target == null || !PRIVATE_DISPLAY_NAME.equals(target.getName()) ||
+                        (target.getFlags() & android.view.Display.FLAG_PRIVATE) == 0 ||
+                        (Integer) android.view.Display.class.getMethod("getOwnerUid").invoke(target) != callerUid) {
+                    return "res:ui_unauthorized_window_request";
+                }
+                for (Session active : sessions.values()) {
+                    if (active.displayId == appDisplayId) return "res:ui_unauthorized_window_request";
+                }
+                displayId = appDisplayId;
+            } else {
+                session.display = manager.createVirtualDisplay(PRIVATE_DISPLAY_NAME, width, height, dpi,
+                        session.output, displayFlags);
+                if (session.display == null) return "res:ui_could_not_create_a_private_display";
+                displayId = session.display.getDisplay().getDisplayId();
+            }
             if (displayId <= 0) return "res:ui_no_independent_display_was_created";
+            session.displayId = displayId;
             if (Build.VERSION.SDK_INT >= 29 && !ownerContext.getSystemService(ActivityManager.class)
                     .isActivityStartAllowedOnDisplay(ownerContext, displayId, intent)) {
                 return "res:ui_the_system_does_not_allow_this_app_on_an_independent_display";
@@ -183,7 +202,7 @@ public final class WindowLauncher extends ILauncher.Stub {
 
     @Override public synchronized void resizeVirtual(int request, int width, int height, int dpi) {
         Session session = authorizedSession(request);
-        if (session == null || !validSize(width, height, dpi)) return;
+        if (session == null || session.display == null || !validSize(width, height, dpi)) return;
         long identity = Binder.clearCallingIdentity();
         try { session.display.resize(width, height, dpi); }
         catch (RuntimeException ex) { Log.w("FreeformWindow", "Could not resize private display", ex); }
@@ -214,7 +233,7 @@ public final class WindowLauncher extends ILauncher.Stub {
                 if (target <= 0) return -1;
                 synchronized (this) {
                     for (Map.Entry<Integer, Session> entry : sessions.entrySet()) {
-                        if (entry.getValue().display.getDisplay().getDisplayId() == target) return entry.getKey();
+                        if (entry.getValue().displayId == target) return entry.getKey();
                     }
                 }
                 return -1;
@@ -242,7 +261,7 @@ public final class WindowLauncher extends ILauncher.Stub {
                 setDisplay = displaySetter;
             }
             event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-            setDisplay.invoke(event, session.display.getDisplay().getDisplayId());
+            setDisplay.invoke(event, session.displayId);
             inject.invoke(inputService, event, 0);
         } catch (Exception ex) {
             Log.w("FreeformWindow", "Virtual touch could not be sent", ex);
