@@ -74,9 +74,12 @@ public final class WindowLauncher extends ILauncher.Stub {
             return "res:ui_unauthorized_window_request";
         }
         ComponentName component = name == null ? null : ComponentName.unflattenFromString(name);
-        boolean appOwned = appDisplayId > 0 && Build.VERSION.SDK_INT == 33 && Process.myUid() == 0;
+        if (Build.VERSION.SDK_INT == 33 && Process.myUid() == 0) {
+            if (surface != null) surface.release();
+            return "res:ui_android13_use_wireless_shizuku";
+        }
         if (!validComponent(component) || request <= 0 ||
-                (appOwned ? surface != null : appDisplayId != -1 || surface == null || !surface.isValid()) ||
+                appDisplayId != -1 || surface == null || !surface.isValid() ||
                 !validSize(width, height, dpi)) {
             if (surface != null) surface.release();
             return "res:ui_invalid_app_or_window_size";
@@ -106,24 +109,10 @@ public final class WindowLauncher extends ILauncher.Stub {
                 displayFlags |= TRUSTED_DISPLAY;
                 if (Build.VERSION.SDK_INT >= 34) displayFlags |= OWN_FOCUS;
             }
-            int displayId;
-            if (appOwned) {
-                android.view.Display target = manager.getDisplay(appDisplayId);
-                if (target == null || !PRIVATE_DISPLAY_NAME.equals(target.getName()) ||
-                        (target.getFlags() & android.view.Display.FLAG_PRIVATE) == 0 ||
-                        (Integer) android.view.Display.class.getMethod("getOwnerUid").invoke(target) != callerUid) {
-                    return "res:ui_unauthorized_window_request";
-                }
-                for (Session active : sessions.values()) {
-                    if (active.displayId == appDisplayId) return "res:ui_unauthorized_window_request";
-                }
-                displayId = appDisplayId;
-            } else {
-                session.display = manager.createVirtualDisplay(PRIVATE_DISPLAY_NAME, width, height, dpi,
-                        session.output, displayFlags);
-                if (session.display == null) return "res:ui_could_not_create_a_private_display";
-                displayId = session.display.getDisplay().getDisplayId();
-            }
+            session.display = manager.createVirtualDisplay(PRIVATE_DISPLAY_NAME, width, height, dpi,
+                    session.output, displayFlags);
+            if (session.display == null) return "res:ui_could_not_create_a_private_display";
+            int displayId = session.display.getDisplay().getDisplayId();
             if (displayId <= 0) return "res:ui_no_independent_display_was_created";
             session.displayId = displayId;
             if (Build.VERSION.SDK_INT >= 29 && !ownerContext.getSystemService(ActivityManager.class)
@@ -253,7 +242,9 @@ public final class WindowLauncher extends ILauncher.Stub {
         long identity = Binder.clearCallingIdentity();
         try {
             if (inputService == null) {
-                Class<?> manager = Class.forName("android.hardware.input.InputManagerGlobal");
+                Class<?> manager;
+                try { manager = Class.forName("android.hardware.input.InputManagerGlobal"); }
+                catch (ClassNotFoundException ex) { manager = Class.forName("android.hardware.input.InputManager"); }
                 Method method = manager.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
                 Method displaySetter = android.view.MotionEvent.class.getMethod("setDisplayId", int.class);
                 inputService = manager.getMethod("getInstance").invoke(null);

@@ -13,8 +13,6 @@ import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.hardware.display.DisplayManager;
-import android.hardware.display.VirtualDisplay;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
@@ -64,7 +62,6 @@ public final class SidebarService extends Service {
     private Request pending;
     private ILauncher launcher;
     private Shizuku.UserServiceArgs args;
-    private final Map<Integer, VirtualDisplay> appDisplays = new HashMap<>();
 
     private static final class Request {
         final int id, width, height, dpi;
@@ -117,7 +114,7 @@ public final class SidebarService extends Service {
         super.onCreate();
         wm = getSystemService(WindowManager.class);
         args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-                .processNameSuffix("window").daemon(false).version(19);
+                .processNameSuffix("window").daemon(false).version(21);
         Shizuku.addBinderDeadListener(serviceDead);
     }
 
@@ -127,12 +124,6 @@ public final class SidebarService extends Service {
                 startWindow(new Request(id, surface, width, height, dpi, app));
             }
             @Override public void resize(int id, int width, int height, int dpi) {
-                VirtualDisplay local = appDisplays.get(id);
-                if (local != null) {
-                    try { local.resize(width, height, dpi); }
-                    catch (RuntimeException ex) { note(getString(R.string.ui_the_system_rejected_the_new_window_size)); }
-                    return;
-                }
                 if (launcher == null) return;
                 try { launcher.resizeVirtual(id, width, height, dpi); }
                 catch (RemoteException ignored) {}
@@ -149,8 +140,6 @@ public final class SidebarService extends Service {
                 main.postDelayed(checkOutside, 90);
             }
             @Override public void closed(int id) {
-                VirtualDisplay local = appDisplays.remove(id);
-                if (local != null) local.release();
                 watched.remove(id);
                 outsideChecks.remove(id);
                 if (watched.isEmpty()) main.removeCallbacks(checkPhysical);
@@ -250,6 +239,8 @@ public final class SidebarService extends Service {
             setExpanded(false);
             if (!MainActivity.authorized()) {
                 note(getString(R.string.ui_start_shizuku_and_authorize_freeform_window));
+            } else if (MainActivity.requiresWirelessDebugging()) {
+                note(getString(R.string.ui_android13_use_wireless_shizuku));
             } else if (busy || pending != null) {
                 note(getString(R.string.ui_opening_app));
             } else {
@@ -379,34 +370,18 @@ public final class SidebarService extends Service {
     }
 
     private void dispatch(Request request) {
-        int appDisplayId = -1;
-        if (Build.VERSION.SDK_INT == 33 && Shizuku.getUid() == 0) {
-            // Android 13 要求虛擬顯示的套件名稱屬於呼叫 UID；Root 沒有對應的 App 套件。
-            VirtualDisplay local = null;
-            try {
-                local = getSystemService(DisplayManager.class).createVirtualDisplay(
-                        WindowLauncher.PRIVATE_DISPLAY_NAME, request.width, request.height, request.dpi,
-                        request.surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
-                if (local != null) appDisplayId = local.getDisplay().getDisplayId();
-            } catch (RuntimeException ex) {
-                android.util.Log.w("FreeformWindow", "Could not create app-owned display", ex);
-            }
-            if (appDisplayId <= 0) {
-                if (local != null) local.release();
-                closeWindow(request.id);
-                note(getString(R.string.ui_could_not_create_a_private_display));
-                return;
-            }
-            appDisplays.put(request.id, local);
+        if (MainActivity.requiresWirelessDebugging()) {
+            closeWindow(request.id);
+            note(getString(R.string.ui_android13_use_wireless_shizuku));
+            return;
         }
-        final int target = appDisplayId;
         busy = true;
         ILauncher remote = launcher;
         worker.execute(() -> {
             String result;
             try {
-                result = remote.openVirtual(request.id, target > 0 ? null : request.surface, request.width,
-                        request.height, request.dpi, request.component, target);
+                result = remote.openVirtual(request.id, request.surface, request.width,
+                        request.height, request.dpi, request.component, -1);
             }
             catch (RemoteException ex) { result = getString(R.string.ui_shizuku_disconnected_try_again); }
             final String feedback = result;

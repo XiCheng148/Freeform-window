@@ -80,4 +80,5 @@
     <string name="ui_window_controls">"小窗控制"</string>
     <string name="ui_window_limit_reached">"已達小窗數量上限"</string>
     <string name="ui_you_have_the_latest_stable_version">"目前已是最新正式版。"</string>
+    <string name="ui_android13_use_wireless_shizuku">Android 13 請停止 Shizuku Root 模式，改用無線偵錯啟動 Shizuku，再開啟小窗。</string>
 </resources>

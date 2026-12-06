@@ -80,4 +80,5 @@
     <string name="ui_window_controls">"Window controls"</string>
     <string name="ui_window_limit_reached">"Window limit reached"</string>
     <string name="ui_you_have_the_latest_stable_version">"You have the latest stable version."</string>
+    <string name="ui_android13_use_wireless_shizuku">On Android 13, stop Shizuku Root mode and start Shizuku via wireless debugging to open floating windows.</string>
 </resources>

@@ -81,6 +81,11 @@ public final class MainActivity extends Activity {
         }
     }
     static boolean authorized() { return access() == Access.GRANTED; }
+    static boolean requiresWirelessDebugging() {
+        if (Build.VERSION.SDK_INT != 33) return false;
+        try { return Shizuku.pingBinder() && Shizuku.getUid() == 0; }
+        catch (RuntimeException ex) { return false; }
+    }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -178,7 +183,7 @@ public final class MainActivity extends Activity {
             main.postDelayed(reconnect, 250);
         }
         status.setText(getString(R.string.ui_display_over_other_apps) + (Settings.canDrawOverlays(this) ? getString(R.string.ui_allowed) : getString(R.string.ui_not_allowed)) +
-                "\nShizuku: " + getString(state.label));
+                "\nShizuku: " + getString(state.label) + (state == Access.GRANTED && requiresWirelessDebugging() ? "\n" + getString(R.string.ui_android13_use_wireless_shizuku) : ""));
         shizukuButton.setEnabled(state != Access.CONNECTING && !requesting);
     }
     private void requestShizuku() {

@@ -7,7 +7,7 @@ Freeform window 是一款 Android 側邊小窗工具。從螢幕右側選擇 App
 ## 安裝與更新
 
 1. 從最新正式版的 **Assets** 下載並安裝 `Freeform-window-v…-Sidebar.apk`。
-2. 啟動 [Shizuku](https://shizuku.rikka.app/guide/setup/)（需 v13 以上）。未 Root 的裝置可使用 **無線偵錯**；已 Root 的裝置可使用 **Root 模式**。
+2. 啟動 [Shizuku](https://shizuku.rikka.app/guide/setup/)（需 v13 以上）。未 Root 的裝置可使用 **無線偵錯**；Android 13 請一律使用 **無線偵錯**；其他版本的已 Root 裝置可使用 **Root 模式**。
 3. 開啟 Freeform window，允許 **顯示在其他 App 上層**，再點 **授權 Shizuku**。看到「已授權」後，點 **顯示側邊按鈕**。
 4. 點右側的 **‹**，選擇要開成小窗的 App。可用名稱或套件名稱搜尋；最近使用的 App 會保存在裝置上。清單閒置會自動收合，搜尋輸入時會保持開啟。
 
@@ -48,7 +48,7 @@ App 在自己的私有虛擬顯示上執行，不鏡像主螢幕，也不變更�
 
 ## 常見問題
 
-- **Android 13 使用 Shizuku Root，清單能打開但選 App 沒有小窗**：先覆蓋更新至 v0.7.11 以上。新版在此模式下由 Freeform window 建立自己的私有顯示，Shizuku 負責啟動小窗內的 App。
+- **Android 13 顯示要切換 Shizuku 模式**：先在 Shizuku 停止 Root 模式，再使用「透過無線偵錯啟動」。切換前，側邊欄不會啟動 App 或將它搬到主畫面。
 - **Shizuku 顯示「尚未授權」或「已授權，但服務尚未確認」**：到 Shizuku 的 **應用程式管理**確認 Freeform window 已獲准。若清單沒有這個 App，再停止並重新啟動 Shizuku 後授權。重啟會暫時中斷其他正在使用 Shizuku 的 App。
 - **Pixel 顯示「此顯示不屬於 Freeform window」**：更新到最新正式版。自 v0.6.3 起，私有顯示與 App 啟動都由同一個已授權的 Shizuku 服務處理，修正舊版在無線偵錯下的顯示擁有者不一致問題。
 - **顯示「系統未將既有 App 移入小窗」**：此裝置未能將原本的工作移到獨立顯示。Freeform window 不會再開另一份；你仍可從系統的最近使用清單回到原本的 App。
