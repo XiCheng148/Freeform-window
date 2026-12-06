@@ -20,6 +20,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.RemoteException;
 import android.provider.Settings;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -336,6 +337,48 @@ public final class SidebarService extends Service {
     }
 
     private void updatePosition() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            position.layoutInDisplayCutoutMode = expanded
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            position.setFitInsetsTypes(expanded ? WindowInsets.Type.systemBars() | WindowInsets.Type.ime() : 0);
+            if (!expanded) {
+                WindowMetrics metrics = wm.getCurrentWindowMetrics();
+                Rect display = metrics.getBounds();
+                WindowInsets insets = metrics.getWindowInsets();
+                Insets vertical = insets.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                int min = vertical.top;
+                int height = dp(48);
+                int max = Math.max(min, display.height() - vertical.bottom - height);
+                int desired = Math.max(min, Math.min(anchorY + min, max));
+                DisplayCutout cutout = insets.getDisplayCutout();
+                if (cutout != null) {
+                    Rect right = cutout.getBoundingRectRight();
+                    if (!right.isEmpty() && right.right > display.width() - dp(26)) {
+                        int above = right.top - dp(8) - height;
+                        int below = right.bottom + dp(8);
+                        if (desired > above && desired < below) {
+                            boolean canGoAbove = above >= min;
+                            boolean canGoBelow = below <= max;
+                            if (canGoAbove && (!canGoBelow || desired - above <= below - desired)) {
+                                desired = above;
+                            } else if (canGoBelow) {
+                                desired = below;
+                            } else {
+                                position.layoutInDisplayCutoutMode =
+                                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                                position.setFitInsetsTypes(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                                desired -= min;
+                            }
+                        }
+                    }
+                }
+                position.y = desired;
+                if (panel.isAttachedToWindow()) wm.updateViewLayout(panel, position);
+                return;
+            }
+        }
         position.y = expanded ? dp(24) : Math.max(0, Math.min(anchorY, screenBounds().height() - dp(48)));
         if (panel.isAttachedToWindow()) wm.updateViewLayout(panel, position);
     }
