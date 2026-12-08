@@ -50,11 +50,12 @@ public final class SidebarService extends Service {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private WindowManager wm;
     private final Map<String, FloatingWindow> windows = new LinkedHashMap<>();
+    private String mainApp;
     private final Set<Integer> watched = new LinkedHashSet<>();
     private final Map<Integer, Integer> outsideChecks = new HashMap<>();
     private final Runnable checkOutside = this::checkOutside;
     private LinearLayout panel;
-    private TextView tab, restore, bringBack;
+    private TextView tab;
     private AppPicker apps;
     private WindowManager.LayoutParams position;
     private boolean expanded, bound, busy, closed;
@@ -152,6 +153,14 @@ public final class SidebarService extends Service {
                 if (launcher == null) return;
                 try { launcher.forgetVirtual(id); } catch (RemoteException ignored) {}
             }
+            @Override public void promote(int id) {
+                FloatingWindow window = findWindow(id);
+                if (window != null) {
+                    for (Map.Entry<String, FloatingWindow> entry : windows.entrySet()) {
+                        if (entry.getValue() == window) { setMain(entry.getKey()); return; }
+                    }
+                }
+            }
             @Override public void error(String text) { note(text); }
             @Override public Rect screen() { return screenBounds(); }
         });
@@ -222,19 +231,6 @@ public final class SidebarService extends Service {
         tab = label("‹", 21);
         tab.setGravity(Gravity.CENTER);
         panel.addView(tab, new LinearLayout.LayoutParams(-1, dp(48)));
-        restore = label(getString(R.string.ui_restore_minimized_window), 15);
-        restore.setGravity(Gravity.CENTER_VERTICAL);
-        restore.setPadding(dp(20), 0, dp(12), 0);
-        restore.setVisibility(View.GONE);
-        restore.setOnClickListener(v -> { FloatingWindow w = hiddenWindow(true); if (w != null) { setExpanded(false); w.restore(); } });
-        panel.addView(restore, new LinearLayout.LayoutParams(-1, dp(44)));
-
-        bringBack = label(getString(R.string.ui_bring_window_on_screen), 15);
-        bringBack.setGravity(Gravity.CENTER_VERTICAL);
-        bringBack.setPadding(dp(20), 0, dp(12), 0);
-        bringBack.setVisibility(View.GONE);
-        bringBack.setOnClickListener(v -> { FloatingWindow w = hiddenWindow(false); if (w != null) { setExpanded(false); w.bringIntoView(); w.restore(); } });
-        panel.addView(bringBack, new LinearLayout.LayoutParams(-1, dp(44)));
 
         apps = new AppPicker(this, getSharedPreferences(MainActivity.PREF, MODE_PRIVATE), component -> {
             setExpanded(false);
@@ -320,8 +316,6 @@ public final class SidebarService extends Service {
             if (panel.isAttachedToWindow()) apps.dismissKeyboard();
             apps.setVisibility(View.GONE);
         }
-        restore.setVisibility(value && hiddenWindow(true) != null ? View.VISIBLE : View.GONE);
-        bringBack.setVisibility(value && hiddenWindow(false) != null ? View.VISIBLE : View.GONE);
         for (FloatingWindow window : windows.values()) window.suppress(value);
         tab.setText(value ? getString(R.string.ui_open_app) : "‹");
         tab.setTextSize(value ? 16 : 21);
@@ -385,7 +379,7 @@ public final class SidebarService extends Service {
 
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        for (FloatingWindow window : windows.values()) window.reflow();
+        relayout();
         if (panel != null) updatePosition();
     }
 
@@ -521,27 +515,61 @@ public final class SidebarService extends Service {
 
     private void closeWindow(int request) {
         FloatingWindow window = findWindow(request);
-        if (window != null) window.close();
+        if (window == null) return;
+        String component = null;
+        for (Map.Entry<String, FloatingWindow> entry : windows.entrySet()) {
+            if (entry.getValue() == window) { component = entry.getKey(); break; }
+        }
+        window.close();
+        if (component != null) {
+            windows.remove(component);
+            if (component.equals(mainApp)) mainApp = null;
+        }
+        // 關掉一個窗後其餘的往前遞補，槽位不留空。
+        relayout();
     }
 
     private void closeWindows() {
         for (FloatingWindow window : windows.values()) window.close();
         windows.clear();
+        mainApp = null;
     }
 
-    private FloatingWindow hiddenWindow(boolean minimized) {
-        for (FloatingWindow window : windows.values()) {
-            if (window.exists() && (minimized ? window.minimized() : !window.minimized() && window.isOffscreen())) {
-                return window;
-            }
+    /** Main window first, then the slot column in the order the apps were opened. */
+    private ArrayList<FloatingWindow> ordered() {
+        windows.values().removeIf(window -> !window.exists());
+        ArrayList<FloatingWindow> list = new ArrayList<>();
+        FloatingWindow main = mainApp == null ? null : windows.get(mainApp);
+        if (main == null || !main.exists()) {
+            mainApp = windows.isEmpty() ? null : windows.keySet().iterator().next();
+            main = mainApp == null ? null : windows.get(mainApp);
         }
-        return null;
+        if (main != null) list.add(main);
+        for (FloatingWindow window : windows.values()) if (window != main && window.exists()) list.add(window);
+        return list;
+    }
+
+    /** Every window takes its own slot, so nothing overlaps. */
+    private void relayout() {
+        ArrayList<FloatingWindow> list = ordered();
+        for (int slot = 0; slot < list.size(); slot++) list.get(slot).tile(slot, list.size());
+    }
+
+    /** Makes {@code component} the main window; the app that was there moves to a slot. */
+    private void setMain(String component) {
+        if (component == null || !windows.containsKey(component)) return;
+        if (!component.equals(mainApp)) {
+            mainApp = component;
+            relayout();
+        }
     }
 
     private void openWindow(String component) {
         windows.values().removeIf(window -> !window.exists());
         FloatingWindow current = windows.get(component);
-        if (current != null) {
+        if (current != null && current.exists()) {
+            // 再選一次同一個 App：換到主窗，而不是堆疊或重開。
+            setMain(component);
             current.open(component);
             return;
         }
@@ -552,10 +580,10 @@ public final class SidebarService extends Service {
         FloatingWindow window = createWindow();
         windows.put(component, window);
         window.open(component);
-        if (!window.exists()) return;
-        ArrayList<FloatingWindow> visible = new ArrayList<>();
-        for (FloatingWindow item : windows.values()) if (item.exists() && !item.minimized()) visible.add(item);
-        for (int slot = 0; slot < visible.size(); slot++) visible.get(slot).tile(slot, visible.size());
+        if (!window.exists()) { windows.remove(component); return; }
+        // 槽位滿了：原本的主窗移進槽位，新 App 佔主窗。
+        mainApp = component;
+        relayout();
     }
 
     private void disconnect() {

@@ -43,6 +43,7 @@
     <string name="ui_maximize_or_restore">"最大化或还原"</string>
     <string name="ui_minimize">"最小化"</string>
     <string name="ui_no_independent_display_was_created">"系统未建立独立显示"</string>
+    <string name="ui_move_to_main_window">"换到主窗"</string>
     <string name="ui_no_matching_apps">"找不到符合的 App"</string>
     <string name="ui_not_allowed">"未允许"</string>
     <string name="ui_not_authorized">"尚未授权"</string>
@@ -64,7 +65,7 @@
     <string name="ui_sidebar_hidden">"已隐藏侧边按钮"</string>
     <string name="ui_start_shizuku_and_authorize_freeform_window">"请先启动 Shizuku 并授权 Freeform window"</string>
     <string name="ui_start_shizuku_and_make_sure_it_is_running_v13_or_newer">"请先开启 Shizuku 并确认服务正在执行（需 v13 以上）。"</string>
-    <string name="ui_tap_on_the_right_to_choose_an_app_drag_the_title_bar_to_move_drag_the_edges_to_resize">"点右侧的 ‹ 选择 App。拖动标题列可移动，拖动外框可缩放。"</string>
+    <string name="ui_tap_on_the_right_to_choose_an_app_drag_the_title_bar_to_move_drag_the_edges_to_resize">"点右侧的 ‹ 选择 App。小窗会自动平铺不重叠；点 ⇄ 把该小窗换到主窗。"</string>
     <string name="ui_tap_the_tab_on_the_right_to_choose_an_app">"点画面右侧的小标签选择 App"</string>
     <string name="ui_the_system_did_not_move_the_existing_app_into_the_window">"系统未将既有 App 移入小窗"</string>
     <string name="ui_the_system_does_not_allow_this_app_on_an_independent_display">"系统不允许此 App 在独立显示上启动"</string>

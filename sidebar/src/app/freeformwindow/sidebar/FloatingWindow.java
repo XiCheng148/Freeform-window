@@ -19,7 +19,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Own-content-only display: no capture or overlay of the physical status bar. */
+/** One tiled window: a private display shown in the slot the layout gives it. */
 final class FloatingWindow {
     private static final float INACTIVE_OPACITY = 1.0f - 0.85f;
     private static final long OPEN_TRANSITION_MS = 360;
@@ -29,6 +29,7 @@ final class FloatingWindow {
         void resize(int request, int width, int height, int dpi);
         void touch(int request, int action, float x, float y, long down, long time);
         void outside(int request, int revision);
+        void promote(int request);
         void closed(int request);
         void error(String message);
         Rect screen();
@@ -39,44 +40,38 @@ final class FloatingWindow {
     private FrameLayout root;
     private WindowManager.LayoutParams params;
     private TextureView content;
+    private TextView promote;
     private int requestId;
     private boolean displayReady, presented;
     private Surface surface;
-    private Rect frame, previous;
+    private Rect frame;
     private String target;
-    private boolean minimized, suppressed, closing;
+    private boolean suppressed, closing;
     private boolean touchDown;
     private boolean translucent;
     private int opacityRevision;
     private FrameLayout appSurface;
-    private WindowDrag dragGesture;
     private long lastMove;
     private int bufferW, bufferH;
-    private int title, edge;
+    private int title;
 
     FloatingWindow(Context context, WindowManager wm, Host host) {
         this.context = context; this.wm = wm; this.host = host;
     }
     boolean exists() { return root != null; }
     int id() { return requestId > 0 ? requestId : -1; }
-    boolean minimized() { return minimized; }
 
     void open(String component) {
         if (displayReady && component.equals(target)) {
             restore();
-            if (isOffscreen()) bringIntoView();
             return;
         }
         close();
         target = component;
-        Rect safe = workspace();
-        int height = Math.min(safe.height(), Math.max(dp(220), safe.height() * 70 / 100));
-        int width = Math.min(safe.width(), Math.max(dp(190), height * 80 / 100));
-        frame = new Rect(safe.centerX() - width / 2, safe.centerY() - height / 2,
-                safe.centerX() - width / 2 + width, safe.centerY() - height / 2 + height);
+        frame = workspace();
         root = new FrameLayout(context) {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
-                if (!minimized && !suppressed) {
+                if (!suppressed) {
                     if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
                         if (displayReady) host.outside(id(), ++opacityRevision);
                         return true;
@@ -90,7 +85,6 @@ final class FloatingWindow {
             }
         };
         title = dp(40);
-        edge = dp(26);
         appSurface = new FrameLayout(context);
         content = new TextureView(context);
         appSurface.addView(content, new FrameLayout.LayoutParams(-1, -1));
@@ -102,22 +96,12 @@ final class FloatingWindow {
         float radius = dp(8);
         fill.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
         row.setBackground(fill);
-        TextView grip = text("⠿", context.getString(R.string.ui_drag_window));
-        grip.setOnTouchListener(gesture(0));
-        row.addView(grip, new LinearLayout.LayoutParams(0, -1, 1));
-        button(row,"−",context.getString(R.string.ui_minimize),this::minimize);
-        button(row,"□",context.getString(R.string.ui_maximize_or_restore),this::maximize);
+        row.addView(new View(context), new LinearLayout.LayoutParams(0, -1, 1));
+        promote = text("⇄", context.getString(R.string.ui_move_to_main_window));
+        promote.setOnClickListener(v -> host.promote(id()));
+        row.addView(promote, new LinearLayout.LayoutParams(dp(40), -1));
         button(row,"×",context.getString(R.string.ui_close_window),this::close);
-        FrameLayout.LayoutParams bar = new FrameLayout.LayoutParams(-1, title);
-        bar.leftMargin = edge; bar.rightMargin = edge;
-        root.addView(row, bar);
-        for (int g : WindowGrips.ALL) {
-            View hit = new View(context);
-            hit.setTag(g);
-            hit.setContentDescription(WindowGrips.diagonal(g) ? context.getString(R.string.ui_drag_corner_to_resize) : context.getString(R.string.ui_drag_edge_to_resize));
-            hit.setOnTouchListener(gesture(g));
-            root.addView(hit);
-        }
+        root.addView(row, new FrameLayout.LayoutParams(-1, title));
         params = new WindowManager.LayoutParams(1,1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL |
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH |
@@ -161,7 +145,7 @@ final class FloatingWindow {
     }
 
     private boolean forward(View view, MotionEvent event) {
-        if (!displayReady || minimized || suppressed) return true;
+        if (!displayReady || suppressed) return true;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             touchDown = true;
@@ -184,12 +168,11 @@ final class FloatingWindow {
     void close() {
         if (root == null || closing) return;
         closing = true;
-        cancelGesture();
         cancelTouch();
         releaseDisplay();
         if (root.isAttachedToWindow()) wm.removeViewImmediate(root);
-        root = null; content = null; appSurface = null; params = null; frame = null; previous = null;
-        minimized = false; suppressed = false; translucent = false; closing = false;
+        root = null; content = null; appSurface = null; params = null; frame = null;
+        promote = null; suppressed = false; translucent = false; closing = false;
     }
 
     private void releaseDisplay() {
@@ -213,23 +196,21 @@ final class FloatingWindow {
         suppressed = value;
         if (value) {
             ++opacityRevision;
-            if (!minimized) setTranslucent(true);
-            cancelGesture();
+            setTranslucent(true);
             cancelTouch();
         }
         showState();
     }
-    void minimize() { if (exists()) { minimized = true; cancelGesture(); cancelTouch(); showState(); } }
-    void restore() {
+
+    private void restore() {
         if (!exists()) return;
-        minimized = false;
         ++opacityRevision;
         setTranslucent(false);
         showState();
     }
 
     void onOutsideInput(int request, int revision, boolean imeEditing) {
-        if (request == id() && revision == opacityRevision && displayReady && !minimized && !suppressed) {
+        if (request == id() && revision == opacityRevision && displayReady && !suppressed) {
             setTranslucent(!imeEditing);
         }
     }
@@ -242,7 +223,7 @@ final class FloatingWindow {
 
     private void showState() {
         if (root == null || params == null) return;
-        if (minimized || !presented) {
+        if (!presented) {
             params.alpha = 0;
             params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         } else {
@@ -253,47 +234,14 @@ final class FloatingWindow {
         if (root.isAttachedToWindow()) wm.updateViewLayout(root, params);
     }
 
-    void maximize() {
-        if (!exists()) return;
-        if (previous == null) { previous = new Rect(frame); frame = workspace(); }
-        else { frame = previous; previous = null; }
-        updateLayout();
-        settleDisplay();
-    }
-
-    boolean isOffscreen() {
-        return exists() && !workspace().contains(frame);
-    }
-
-    void bringIntoView() {
-        if (!exists()) return;
-        cancelGesture();
-        Rect safe = workspace();
-        int w = Math.min(frame.width(), safe.width());
-        int h = Math.min(frame.height(), safe.height());
-        int left = Math.max(safe.left, Math.min(frame.left, safe.right - w));
-        int top = Math.max(safe.top, Math.min(frame.top, safe.bottom - h));
-        frame = new Rect(left, top, left + w, top + h);
-        previous = null;
-        updateLayout();
-        settleDisplay();
-    }
-
-    void reflow() { bringIntoView(); }
-
+    /** Places this window in {@code slot} of {@code count} tiled windows: 0 is the main window. */
     void tile(int slot, int count) {
-        if (!exists() || count < 2) return;
+        if (!exists()) return;
         Rect safe = workspace();
-        int columns = count > 2 || safe.width() > safe.height() ? 2 : 1;
-        int rows = (count + columns - 1) / columns;
-        int col = slot % columns, row = slot / columns;
-        int gap = dp(12);
-        cancelGesture();
-        previous = null;
-        frame.set(safe.left + safe.width() * col / columns + gap,
-                safe.top + safe.height() * row / rows + title + gap,
-                safe.left + safe.width() * (col + 1) / columns - gap,
-                safe.top + safe.height() * (row + 1) / rows - gap);
+        int[] bounds = SlotLayout.window(safe.left, safe.top, safe.right, safe.bottom,
+                count, slot, dp(6), dp(104));
+        frame = new Rect(bounds[0], bounds[1] + title, bounds[2], bounds[3]);
+        if (promote != null) promote.setVisibility(slot > 0 ? View.VISIBLE : View.GONE);
         updateLayout();
         settleDisplay();
     }
@@ -335,19 +283,14 @@ final class FloatingWindow {
         return r;
     }
     private static int[] array(Rect r) { return new int[]{r.left,r.top,r.right,r.bottom}; }
-    private static Rect rectangle(int[] r) { return new Rect(r[0],r[1],r[2],r[3]); }
 
     private void updateLayout() {
         int w = frame.width(), h = frame.height();
-        params.x = frame.left - edge; params.y = frame.top - title;
-        params.width = w + edge*2; params.height = h + title + edge;
-        place(appSurface,w,h,edge,title);
-        for (int i=2;i<root.getChildCount();i++) {
-            View view=root.getChildAt(i);
-            int grip = (Integer) view.getTag();
-            WindowGrips.Area area = WindowGrips.area(grip, w, h, edge, title, dp(10), dp(8));
-            place(view, area.width, area.height, area.x, area.y);
-        }
+        params.x = frame.left;
+        params.y = frame.top - title;
+        params.width = w;
+        params.height = title + h;
+        place(appSurface,w,h,0,title);
         if(root.isAttachedToWindow()) wm.updateViewLayout(root, params);
     }
 
@@ -367,32 +310,6 @@ final class FloatingWindow {
     private void button(LinearLayout bar,String symbol,String label,Runnable action) {
         TextView b=text(symbol,label);
         b.setOnClickListener(v->action.run());
-        bar.addView(b,new LinearLayout.LayoutParams(dp(34),-1));
-    }
-
-    private void cancelGesture() {
-        if (dragGesture != null) dragGesture.abort();
-    }
-
-    private WindowDrag gesture(int grip) {
-        return new WindowDrag(grip, new WindowDrag.Target() {
-            @Override public Rect frame() { return frame; }
-            @Override public Rect workspace() { return FloatingWindow.this.workspace(); }
-            @Override public boolean begin(WindowDrag gesture) {
-                if (dragGesture != null || minimized || suppressed) return false;
-                dragGesture = gesture;
-                return true;
-            }
-            @Override public void update(int[] bounds, WindowDrag.Phase phase) {
-                if (root == null) return;
-                frame = rectangle(bounds);
-                if (phase != WindowDrag.Phase.CANCEL) previous = null;
-                updateLayout();
-                if (phase == WindowDrag.Phase.RELEASE) settleDisplay();
-            }
-            @Override public void end(WindowDrag gesture) {
-                if (dragGesture == gesture) dragGesture = null;
-            }
-        });
+        bar.addView(b,new LinearLayout.LayoutParams(dp(40),-1));
     }
 }

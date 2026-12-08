@@ -43,6 +43,7 @@
     <string name="ui_maximize_or_restore">"Maximize or restore"</string>
     <string name="ui_minimize">"Minimize"</string>
     <string name="ui_no_independent_display_was_created">"No independent display was created"</string>
+    <string name="ui_move_to_main_window">"Move to main window"</string>
     <string name="ui_no_matching_apps">"No matching apps"</string>
     <string name="ui_not_allowed">"Not allowed"</string>
     <string name="ui_not_authorized">"Not authorized"</string>
@@ -64,7 +65,7 @@
     <string name="ui_sidebar_hidden">"Sidebar hidden"</string>
     <string name="ui_start_shizuku_and_authorize_freeform_window">"Start Shizuku and authorize Freeform window"</string>
     <string name="ui_start_shizuku_and_make_sure_it_is_running_v13_or_newer">"Start Shizuku and make sure it is running (v13 or newer)."</string>
-    <string name="ui_tap_on_the_right_to_choose_an_app_drag_the_title_bar_to_move_drag_the_edges_to_resize">"Tap ‹ on the right to choose an app. Drag the title bar to move; drag the edges to resize."</string>
+    <string name="ui_tap_on_the_right_to_choose_an_app_drag_the_title_bar_to_move_drag_the_edges_to_resize">"Tap ‹ on the right to choose an app. Windows tile the screen; tap ⇄ to move one to the main window."</string>
     <string name="ui_tap_the_tab_on_the_right_to_choose_an_app">"Tap the tab on the right to choose an app"</string>
     <string name="ui_the_system_did_not_move_the_existing_app_into_the_window">"The system did not move the existing app into the window"</string>
     <string name="ui_the_system_does_not_allow_this_app_on_an_independent_display">"The system does not allow this app on an independent display"</string>
