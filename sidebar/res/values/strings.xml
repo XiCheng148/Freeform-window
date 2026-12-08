@@ -82,4 +82,9 @@
     <string name="ui_window_limit_reached">"Window limit reached"</string>
     <string name="ui_you_have_the_latest_stable_version">"You have the latest stable version."</string>
     <string name="ui_android13_use_wireless_shizuku">On Android 13, stop Shizuku Root mode and start Shizuku via wireless debugging to open floating windows.</string>
+    <string name="ui_settings">"Settings"</string>
+    <string name="ui_swap_with_main_window">"Swap with main window"</string>
+    <string name="ui_workspace_help">"Open apps from the top bar, or tap + in an empty slot. Tap a window to select it, then close it or swap it with the main window from the top bar."</string>
+    <string name="ui_back_to_workspace">"Back to workspace"</string>
+    <string name="ui_tap_plus_to_open_an_app">"Tap + to open an app"</string>
 </resources>

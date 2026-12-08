@@ -31,7 +31,7 @@ import java.util.Set;
 
 final class AppPicker extends LinearLayout {
     interface OnPick { void pick(String component); }
-    private static final String RECENTS = "recentApps";
+    static final String RECENTS = "recentApps";
     private static final int LIMIT = 8;
     private final SharedPreferences prefs;
     private final PackageManager packages;
@@ -75,7 +75,7 @@ final class AppPicker extends LinearLayout {
         list = new ListView(context);
         list.setDividerHeight(0);
         list.setAdapter(adapter);
-        addView(list, new LayoutParams(-1, dp(222)));
+        addView(list, new LayoutParams(-1, 0, 1));
         list.setOnItemClickListener((parent, view, position, id) -> {
             Entry entry = rows.get(position);
             if (entry.info != null) listener.pick(entry.component);

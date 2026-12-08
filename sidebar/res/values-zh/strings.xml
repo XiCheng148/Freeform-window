@@ -82,4 +82,9 @@
     <string name="ui_window_limit_reached">"已达小窗数量上限"</string>
     <string name="ui_you_have_the_latest_stable_version">"目前已是最新正式版。"</string>
     <string name="ui_android13_use_wireless_shizuku">Android 13 请停止 Shizuku Root 模式，改用无线调试启动 Shizuku，再打开小窗。</string>
+    <string name="ui_settings">"设置"</string>
+    <string name="ui_swap_with_main_window">"与主窗互换"</string>
+    <string name="ui_workspace_help">"从顶栏或空槽位的 + 打开 App。点一下窗口选中它，再用顶栏的按钮关闭，或与主窗互换。"</string>
+    <string name="ui_back_to_workspace">"返回工作区"</string>
+    <string name="ui_tap_plus_to_open_an_app">"点 + 打开 App"</string>
 </resources>

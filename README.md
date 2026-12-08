@@ -1,11 +1,12 @@
 # Freeform window（平铺分支）
 
-这是 [YuNaiAFK/Freeform-window](https://github.com/YuNaiAFK/Freeform-window) 的个人分支，把「自由浮动小窗」改成**平铺槽位**：一个主窗 + 右侧一列槽位，窗口永不重叠。
+这是 [YuNaiAFK/Freeform-window](https://github.com/YuNaiAFK/Freeform-window) 的个人分支，从「悬浮小窗」改成**一个正常的全屏应用**：顶栏 + 一个主窗 + 右侧三个常驻槽位，窗口永不重叠。
 
-- 开新 App 时若槽位已满，原本的主窗会移进槽位，新 App 占主窗（OneStep 规则）。
-- 点侧槽标题栏的 **⇄**，或再选一次已打开的 App，就把它换到主窗。
-- 关掉一个窗后其余往前递补。
-- 拖拽和缩放已移除，所以也没有最小化、最大化、「移回画面」。
+- **顶栏**：关闭（关掉选中的窗）、互换（选中侧槽时才可用，与主窗换位）、最近用过的 App、`+` 打开 App 列表、`⚙` 设置。
+- 点一下窗口即选中（描边高亮）；窗口本身没有标题栏和按钮。
+- 空槽位显示 `+`，点它打开的 App 就放在那一格；从顶栏打开的 App 占主窗，原主窗移到空槽。
+- 关掉一个窗后其余往前递补；再选一次已打开的 App 会把它换到主窗。
+- 不再需要「显示在其他 App 上层」权限和常驻通知；按返回键时工作区退到后台，里面的 App 不会被关掉。
 
 **构建**：`sidebar/build.sh`（Linux/macOS，需 JDK 17 + SDK Platform 36 + Build Tools 36.0.0 + NDK 28.2.13676358），或直接用 GitHub Actions 的 `Build APK` 产物。
 

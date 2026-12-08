@@ -111,21 +111,13 @@ public final class MainActivity extends Activity {
         text(content, getString(R.string.ui_floating_windows), 34, Color.WHITE).setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         LinearLayout controls = section(content);
         text(controls, getString(R.string.ui_window_controls), 20, Color.WHITE);
-        text(controls, getString(R.string.ui_tap_on_the_right_to_choose_an_app_drag_the_title_bar_to_move_drag_the_edges_to_resize), 15, 0xffd0d6e4);
-        Button show = button(controls, getString(R.string.ui_show_sidebar), this::enable);
+        text(controls, getString(R.string.ui_workspace_help), 15, 0xffd0d6e4);
+        Button show = button(controls, getString(R.string.ui_back_to_workspace), this::finish);
         show.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffb6cbff));
         show.setTextColor(0xff15274b);
-        button(controls, getString(R.string.ui_hide_sidebar), () -> {
-            stopService(new Intent(this, SidebarService.class));
-            Toast.makeText(this, getString(R.string.ui_sidebar_hidden), Toast.LENGTH_SHORT).show();
-        });
         LinearLayout permissions = section(content);
         text(permissions, getString(R.string.ui_permissions_connection), 20, Color.WHITE);
         status = text(permissions, "", 15, 0xffd0d6e4);
-        button(permissions, getString(R.string.ui_allow_display_over_other_apps), () -> {
-            if (Settings.canDrawOverlays(this)) return;
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
-        });
         shizukuButton = button(permissions, getString(R.string.ui_authorize_shizuku), this::requestShizuku);
         LinearLayout release = section(content);
         text(release, getString(R.string.ui_updates), 20, Color.WHITE);
@@ -160,16 +152,6 @@ public final class MainActivity extends Activity {
         root.addView(b, new LinearLayout.LayoutParams(-1, -2));
         return b;
     }
-    private void enable() {
-        if (!Settings.canDrawOverlays(this) || !authorized()) {
-            Toast.makeText(this, getString(R.string.ui_allow_overlays_and_authorize_shizuku_first), Toast.LENGTH_LONG).show();
-            return;
-        }
-        startForegroundService(new Intent(this, SidebarService.class));
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
-        }
-    }
     private void refresh() {
         if (status == null) return;
         Access state = access();
@@ -182,8 +164,7 @@ public final class MainActivity extends Activity {
             state = Access.CONNECTING;
             main.postDelayed(reconnect, 250);
         }
-        status.setText(getString(R.string.ui_display_over_other_apps) + (Settings.canDrawOverlays(this) ? getString(R.string.ui_allowed) : getString(R.string.ui_not_allowed)) +
-                "\nShizuku: " + getString(state.label) + (state == Access.GRANTED && requiresWirelessDebugging() ? "\n" + getString(R.string.ui_android13_use_wireless_shizuku) : ""));
+        status.setText("Shizuku: " + getString(state.label) + (state == Access.GRANTED && requiresWirelessDebugging() ? "\n" + getString(R.string.ui_android13_use_wireless_shizuku) : ""));
         shizukuButton.setEnabled(state != Access.CONNECTING && !requesting);
     }
     private void requestShizuku() {

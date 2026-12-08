@@ -8,6 +8,5 @@ interface ILauncher {
     String openVirtual(int request, in Surface output, int width, int height, int dpi, String component, int appDisplayId) = 7;
     oneway void resizeVirtual(int request, int width, int height, int dpi) = 8;
     boolean shouldCloseForPhysicalLaunch(int request) = 9;
-    int imeEditingRequest() = 10;
     void destroy() = 16777114;
 }

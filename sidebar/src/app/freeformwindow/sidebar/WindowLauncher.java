@@ -210,30 +210,6 @@ public final class WindowLauncher extends ILauncher.Stub {
         return Binder.getCallingUid() == callerUid ? sessions.get(request) : null;
     }
 
-    @Override public int imeEditingRequest() {
-        if (Binder.getCallingUid() != callerUid) return -1;
-        java.lang.Process command = null;
-        try {
-            command = new ProcessBuilder("/system/bin/dumpsys", "-t", "1", "input_method",
-                    "--dump-priority", "CRITICAL")
-                    .redirectErrorStream(true).start();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(command.getInputStream()))) {
-                int target = ImeTarget.editingDisplay(reader);
-                if (target <= 0) return -1;
-                synchronized (this) {
-                    for (Map.Entry<Integer, Session> entry : sessions.entrySet()) {
-                        if (entry.getValue().displayId == target) return entry.getKey();
-                    }
-                }
-                return -1;
-            }
-        } catch (java.io.IOException ex) {
-            return -1;
-        } finally {
-            if (command != null) command.destroy();
-        }
-    }
-
     @Override public synchronized void touchVirtual(int request, int action, float x, float y, long down, long time) {
         Session session = authorizedSession(request);
         if (session == null || !Float.isFinite(x) || !Float.isFinite(y) ||
