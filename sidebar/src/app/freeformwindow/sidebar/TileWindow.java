@@ -1,6 +1,7 @@
 package app.freeformwindow.sidebar;
 
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.Drawable;
@@ -49,12 +50,15 @@ final class TileWindow {
     private final Rect frame = new Rect();
     private Surface surface;
     private int requestId, bufferW, bufferH;
+    /** The orientation the app asks for, an ActivityInfo.SCREEN_ORIENTATION_* value. */
+    private int want;
     private boolean displayReady, closing, closed, touchDown;
     private long lastMove;
 
     TileWindow(Context context, Host host, String component, String packageName,
-               CharSequence label, Drawable icon) {
+               CharSequence label, Drawable icon, int orientation) {
         this.context = context;
+        this.want = orientation;
         this.host = host;
         this.component = component;
         this.packageName = packageName;
@@ -129,6 +133,7 @@ final class TileWindow {
         params.leftMargin = bounds.left;
         params.topMargin = bounds.top;
         root.setLayoutParams(params);
+        fitContent();
         if (requestId == 0 && content.isAvailable()) startDisplay(content.getSurfaceTexture());
         else settleDisplay();
     }
@@ -136,8 +141,8 @@ final class TileWindow {
     private void startDisplay(SurfaceTexture texture) {
         if (closed || closing || requestId > 0 || frame.isEmpty() || texture == null) return;
         try {
-            bufferW = frame.width();
-            bufferH = frame.height();
+            bufferW = displayWidth();
+            bufferH = displayHeight();
             texture.setDefaultBufferSize(bufferW, bufferH);
             surface = new Surface(texture);
             requestId = NEXT_REQUEST.incrementAndGet();
@@ -211,7 +216,7 @@ final class TileWindow {
 
     private void settleDisplay() {
         if (!displayReady || frame.isEmpty() || content.getSurfaceTexture() == null) return;
-        int w = frame.width(), h = frame.height();
+        int w = displayWidth(), h = displayHeight();
         if (w == bufferW && h == bufferH) return;
         try {
             content.getSurfaceTexture().setDefaultBufferSize(w, h);
@@ -229,18 +234,65 @@ final class TileWindow {
      */
     private int fitDpi() {
         int dpi = context.getResources().getDisplayMetrics().densityDpi;
-        int phone = phoneWidth();
+        int phone = phoneLongSide();
         if (frame.isEmpty() || phone <= 0) return dpi;
-        return Math.max(60, Math.min(dpi, Math.round((float) dpi * frame.width() / phone)));
+        int side = Math.max(displayWidth(), displayHeight());
+        return Math.max(60, Math.min(dpi, Math.round((float) dpi * side / phone)));
     }
 
-    private int phoneWidth() {
+    private int phoneLongSide() {
         android.view.WindowManager wm = context.getSystemService(android.view.WindowManager.class);
         if (wm == null) return 0;
-        if (android.os.Build.VERSION.SDK_INT >= 30) return wm.getMaximumWindowMetrics().getBounds().width();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            Rect bounds = wm.getMaximumWindowMetrics().getBounds();
+            return Math.max(bounds.width(), bounds.height());
+        }
         android.graphics.Point size = new android.graphics.Point();
         wm.getDefaultDisplay().getRealSize(size);
-        return size.x;
+        return Math.max(size.x, size.y);
+    }
+
+    /** Turns the app's display when it asks for the other orientation than its cell has. */
+    void requestOrientation(int orientation) {
+        if (orientation < ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED || orientation == want) return;
+        int before = rotation();
+        want = orientation;
+        if (closed || rotation() == before) return;
+        cancelTouch();
+        fitContent();
+        settleDisplay();
+    }
+
+    /** How far the content is turned clockwise so the app's orientation fits the cell. */
+    private int rotation() {
+        boolean portraitCell = frame.height() >= frame.width();
+        switch (want) {
+            case ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:
+            case ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:
+            case ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE:
+                return portraitCell ? 90 : 0;
+            case ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE:
+                return portraitCell ? 270 : 0;
+            case ActivityInfo.SCREEN_ORIENTATION_PORTRAIT:
+            case ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT:
+            case ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT:
+                return portraitCell ? 0 : 270;
+            case ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT:
+                return portraitCell ? 0 : 90;
+            default:
+                return 0;
+        }
+    }
+
+    private boolean turned() { return rotation() != 0; }
+    private int displayWidth() { return turned() ? frame.height() : frame.width(); }
+    private int displayHeight() { return turned() ? frame.width() : frame.height(); }
+
+    /** The view is as large as the display; turned around its centre it exactly covers the cell. */
+    private void fitContent() {
+        if (frame.isEmpty()) return;
+        content.setLayoutParams(new FrameLayout.LayoutParams(displayWidth(), displayHeight(), Gravity.CENTER));
+        content.setRotation(rotation());
     }
 
     private int dp(int n) { return Math.round(n * context.getResources().getDisplayMetrics().density); }

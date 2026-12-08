@@ -6,6 +6,7 @@ import android.app.TaskInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -33,6 +34,9 @@ public final class WindowLauncher extends ILauncher.Stub {
     private final Context context;
     private final int callerUid;
     static final int MAX_WINDOWS = 4;
+    /** The system tells no task's requested orientation, so it cannot be followed. */
+    static final int ORIENTATION_UNSUPPORTED = -100;
+    private static final int ORIENTATION_UNKNOWN = -2;
     private final Map<Integer, Session> sessions = new HashMap<>();
     private static final class Session {
         final Surface output;
@@ -189,6 +193,27 @@ public final class WindowLauncher extends ILauncher.Stub {
         }
     }
 
+    /** What the window's app asks for now: an ActivityInfo.SCREEN_ORIENTATION_* value. */
+    @Override public synchronized int requestedOrientation(int request) {
+        Session session = authorizedSession(request);
+        if (session == null || session.tasks == null) return ORIENTATION_UNKNOWN;
+        long identity = Binder.clearCallingIdentity();
+        try {
+            for (TaskInfo task : session.tasks.onDisplay(session.displayId)) {
+                if (task.taskId == session.taskId) return session.tasks.orientation(task);
+            }
+            return ORIENTATION_UNKNOWN;
+        } catch (Exception ex) {
+            if (!session.watcherErrorLogged) {
+                session.watcherErrorLogged = true;
+                Log.w("FreeformWindow", "Could not read the requested orientation", ex);
+            }
+            return ORIENTATION_UNKNOWN;
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
     @Override public synchronized void resizeVirtual(int request, int width, int height, int dpi) {
         Session session = authorizedSession(request);
         if (session == null || session.display == null || !validSize(width, height, dpi)) return;
@@ -257,8 +282,26 @@ public final class WindowLauncher extends ILauncher.Stub {
         private final java.lang.reflect.Field focused = TaskInfo.class.getField("isFocused");
         private final java.lang.reflect.Field visible = TaskInfo.class.getField("isVisible");
         private final java.lang.reflect.Field displayId = TaskInfo.class.getField("displayId");
+        // 隱藏欄位：執行中要求的方向（新系統），否則退回清單裡宣告的方向。
+        private final java.lang.reflect.Field requested = optional("requestedOrientation");
+        private final java.lang.reflect.Field topInfo = optional("topActivityInfo");
 
         Tasks() throws Exception {}
+
+        private static java.lang.reflect.Field optional(String name) {
+            try { return TaskInfo.class.getField(name); }
+            catch (NoSuchFieldException ex) { return null; }
+        }
+
+        int orientation(TaskInfo task) throws IllegalAccessException {
+            if (requested != null) return requested.getInt(task);
+            if (topInfo != null) {
+                Object info = topInfo.get(task);
+                return info instanceof ActivityInfo ? ((ActivityInfo) info).screenOrientation
+                        : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+            }
+            return ORIENTATION_UNSUPPORTED;
+        }
 
         boolean belongsTo(TaskInfo task, String pkg) {
             ComponentName root = task.baseActivity;

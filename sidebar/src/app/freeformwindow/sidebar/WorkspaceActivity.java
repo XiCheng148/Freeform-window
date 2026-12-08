@@ -72,7 +72,7 @@ public final class WorkspaceActivity extends Activity {
     private AppPicker picker;
     private TileWindow selected;
     private int pickTarget = -1;
-    private boolean bound, busy, destroyed;
+    private boolean bound, busy, destroyed, orientationNoted;
     private Request pending;
     private ILauncher launcher;
     private Shizuku.UserServiceArgs args;
@@ -161,7 +161,7 @@ public final class WorkspaceActivity extends Activity {
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
         args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-                .processNameSuffix("window").daemon(false).version(22);
+                .processNameSuffix("window").daemon(false).version(23);
         Shizuku.addBinderDeadListener(serviceDead);
 
         FrameLayout root = new FrameLayout(this);
@@ -457,15 +457,18 @@ public final class WorkspaceActivity extends Activity {
         PackageManager packages = getPackageManager();
         CharSequence label;
         Drawable icon;
+        int orientation;
         try {
             ActivityInfo info = packages.getActivityInfo(name, 0);
             label = info.loadLabel(packages);
             icon = info.loadIcon(packages);
+            // 清單裡宣告橫屏的 App，一開始就用橫向的顯示。
+            orientation = info.screenOrientation;
         } catch (PackageManager.NameNotFoundException ex) {
             note(getString(R.string.ui_invalid_app_or_window_size));
             return;
         }
-        TileWindow tile = new TileWindow(this, host, component, name.getPackageName(), label, icon);
+        TileWindow tile = new TileWindow(this, host, component, name.getPackageName(), label, icon, orientation);
         if (cells[0] == null) {
             cells[0] = tile;
         } else if (target > 0 && cells[target] == null) {
@@ -683,13 +686,29 @@ public final class WorkspaceActivity extends Activity {
         ArrayList<Integer> requests = new ArrayList<>(watched);
         worker.execute(() -> {
             ArrayList<Integer> handedOff = new ArrayList<>();
+            java.util.HashMap<Integer, Integer> orientations = new java.util.HashMap<>();
             for (int request : requests) {
-                try { if (remote.shouldCloseForPhysicalLaunch(request)) handedOff.add(request); }
+                try {
+                    if (remote.shouldCloseForPhysicalLaunch(request)) handedOff.add(request);
+                    else orientations.put(request, remote.requestedOrientation(request));
+                }
                 catch (RemoteException ignored) { break; }
             }
             main.post(() -> {
                 if (destroyed || launcher != remote) return;
                 for (int request : handedOff) closeTile(request);
+                // App 執行中要求橫屏或直屏時，把它的顯示轉過來。
+                for (java.util.Map.Entry<Integer, Integer> entry : orientations.entrySet()) {
+                    if (entry.getValue() == WindowLauncher.ORIENTATION_UNSUPPORTED) {
+                        if (!orientationNoted) {
+                            orientationNoted = true;
+                            note(getString(R.string.ui_orientation_detection_unavailable));
+                        }
+                        continue;
+                    }
+                    TileWindow tile = findTile(entry.getKey());
+                    if (tile != null) tile.requestOrientation(entry.getValue());
+                }
                 main.removeCallbacks(checkPhysical);
                 if (!watched.isEmpty()) main.postDelayed(checkPhysical, 300);
             });

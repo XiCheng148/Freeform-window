@@ -87,4 +87,5 @@
     <string name="ui_workspace_help">"从顶栏或空槽位的 + 打开 App。点一下窗口选中它，再用顶栏的按钮关闭，或与主窗互换。"</string>
     <string name="ui_back_to_workspace">"返回工作区"</string>
     <string name="ui_tap_plus_to_open_an_app">"点 + 打开 App"</string>
+    <string name="ui_orientation_detection_unavailable">"此系统无法检测 App 运行中切换横屏，只有启动时就声明横屏的 App 会旋转。"</string>
 </resources>
