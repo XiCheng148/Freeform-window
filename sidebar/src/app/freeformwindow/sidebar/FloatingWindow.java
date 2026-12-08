@@ -30,6 +30,7 @@ final class FloatingWindow {
         void touch(int request, int action, float x, float y, long down, long time);
         void outside(int request, int revision);
         void promote(int request);
+        void dismissed(int request);
         void closed(int request);
         void error(String message);
         Rect screen();
@@ -168,11 +169,14 @@ final class FloatingWindow {
     void close() {
         if (root == null || closing) return;
         closing = true;
+        int old = requestId;
         cancelTouch();
         releaseDisplay();
         if (root.isAttachedToWindow()) wm.removeViewImmediate(root);
         root = null; content = null; appSurface = null; params = null; frame = null;
         promote = null; suppressed = false; translucent = false; closing = false;
+        // 關掉之後才回報，讓側邊欄把這個窗從槽位移除並重新排列。
+        if (old > 0) host.dismissed(old);
     }
 
     private void releaseDisplay() {

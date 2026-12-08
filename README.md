@@ -1,3 +1,18 @@
+# Freeform window（平铺分支）
+
+这是 [YuNaiAFK/Freeform-window](https://github.com/YuNaiAFK/Freeform-window) 的个人分支，把「自由浮动小窗」改成**平铺槽位**：一个主窗 + 右侧一列槽位，窗口永不重叠。
+
+- 开新 App 时若槽位已满，原本的主窗会移进槽位，新 App 占主窗（OneStep 规则）。
+- 点侧槽标题栏的 **⇄**，或再选一次已打开的 App，就把它换到主窗。
+- 关掉一个窗后其余往前递补。
+- 拖拽和缩放已移除，所以也没有最小化、最大化、「移回画面」。
+
+**构建**：`sidebar/build.sh`（Linux/macOS，需 JDK 17 + SDK Platform 36 + Build Tools 36.0.0 + NDK 28.2.13676358），或直接用 GitHub Actions 的 `Build APK` 产物。
+
+**签名**：与上游发布的 APK 不是同一把密钥，所以第一次安装前要先卸载官方版本。密钥存在仓库 secret `KEYSTORE_BASE64` / `KEYSTORE_PASS` 里给 Actions 用（本地副本在 `sidebar/signing/freeform.jks`，密码 `android`，已 gitignore）；之后所有构建都靠它保持可覆盖升级。**别弄丢它**，否则又得卸载重装。
+
+---
+
 # Freeform window
 
 Freeform window 是一款 Android 側邊小窗工具。從螢幕右側選擇 App，可同時開啟最多 **四個不同 App**，各自移動、縮放、最小化或關閉。直接安裝 APK，**不用刷機或安裝模組**；未 Root 的手機也可透過 Shizuku 無線偵錯使用。

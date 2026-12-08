@@ -161,6 +161,10 @@ public final class SidebarService extends Service {
                     }
                 }
             }
+            @Override public void dismissed(int id) {
+                // 等關閉完成再排，才不會把正在重建的同一個窗一起收掉。
+                main.post(() -> { if (!closed) relayout(); });
+            }
             @Override public void error(String text) { note(text); }
             @Override public Rect screen() { return screenBounds(); }
         });
@@ -515,22 +519,11 @@ public final class SidebarService extends Service {
 
     private void closeWindow(int request) {
         FloatingWindow window = findWindow(request);
-        if (window == null) return;
-        String component = null;
-        for (Map.Entry<String, FloatingWindow> entry : windows.entrySet()) {
-            if (entry.getValue() == window) { component = entry.getKey(); break; }
-        }
-        window.close();
-        if (component != null) {
-            windows.remove(component);
-            if (component.equals(mainApp)) mainApp = null;
-        }
-        // 關掉一個窗後其餘的往前遞補，槽位不留空。
-        relayout();
+        if (window != null) window.close();
     }
 
     private void closeWindows() {
-        for (FloatingWindow window : windows.values()) window.close();
+        for (FloatingWindow window : new ArrayList<>(windows.values())) window.close();
         windows.clear();
         mainApp = null;
     }
