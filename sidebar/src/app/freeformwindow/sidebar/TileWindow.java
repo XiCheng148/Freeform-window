@@ -223,12 +223,24 @@ final class TileWindow {
         }
     }
 
+    /**
+     * The phone's density scaled down with the tile. Every tile has the phone's shape, so the app
+     * sees the same screen in dp as it does full screen and lays out exactly the same, only smaller.
+     */
     private int fitDpi() {
-        Rect area = host.area();
         int dpi = context.getResources().getDisplayMetrics().densityDpi;
-        if (area.isEmpty() || frame.isEmpty()) return dpi;
-        return NativeGeometry.transform(array(frame), array(area), 0, 0, 0,
-                area.centerX(), area.centerY(), dpi, false)[4];
+        int phone = phoneWidth();
+        if (frame.isEmpty() || phone <= 0) return dpi;
+        return Math.max(60, Math.min(dpi, Math.round((float) dpi * frame.width() / phone)));
+    }
+
+    private int phoneWidth() {
+        android.view.WindowManager wm = context.getSystemService(android.view.WindowManager.class);
+        if (wm == null) return 0;
+        if (android.os.Build.VERSION.SDK_INT >= 30) return wm.getMaximumWindowMetrics().getBounds().width();
+        android.graphics.Point size = new android.graphics.Point();
+        wm.getDefaultDisplay().getRealSize(size);
+        return size.x;
     }
 
     private int dp(int n) { return Math.round(n * context.getResources().getDisplayMetrics().density); }
