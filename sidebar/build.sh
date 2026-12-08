@@ -27,7 +27,7 @@ KEYSTORE="${KEYSTORE:-out/test-signing.jks}"
 KEYSTORE_PASS="${KEYSTORE_PASS:-android}"
 KEY_ALIAS="${KEY_ALIAS:-androiddebugkey}"
 
-rm -rf out/gen out/classes out/apk out/*.zip out/*.apk
+rm -rf out/gen out/classes out/pack out/*.zip out/*.apk
 mkdir -p out/gen out/classes out/jars ../dist
 
 # Shizuku's runtime: its classes go into our dex.
@@ -69,18 +69,24 @@ javac -encoding UTF-8 --release 8 -nowarn \
 (cd out/classes && jar cf ../app.jar .)
 "$TOOLS/d8" --lib "$ANDROID" --min-api 26 --output out/dex.zip out/app.jar out/jars/*.jar
 
-# Pack: the linked resources, the dex, the native libraries and Shizuku's licence.
-mkdir -p out/apk
-unzip -q -o out/resources.apk -d out/apk
-unzip -q -o out/dex.zip -d out/apk
+# Pack: add the dex, the native libraries and Shizuku's licence to the linked APK
+# instead of rebuilding it, so resources.arsc stays stored: Android refuses to
+# install a package that deflates its resource table.
+mkdir -p out/pack
+unzip -q -o out/dex.zip -d out/pack
 for abi in arm64-v8a x86_64; do
-    mkdir -p "out/apk/lib/$abi"
-    cp "out/$abi-libfreeform_geometry.so" "out/apk/lib/$abi/libfreeform_geometry.so"
+    mkdir -p "out/pack/lib/$abi"
+    cp "out/$abi-libfreeform_geometry.so" "out/pack/lib/$abi/libfreeform_geometry.so"
 done
-mkdir -p out/apk/assets
-cp SHIZUKU-LICENSE.txt out/apk/assets/SHIZUKU-LICENSE.txt
-(cd out/apk && zip -q -r ../unaligned.apk .)
+mkdir -p out/pack/assets
+cp SHIZUKU-LICENSE.txt out/pack/assets/SHIZUKU-LICENSE.txt
+cp out/resources.apk out/unaligned.apk
+(cd out/pack && zip -q -X -r ../unaligned.apk .)
 "$TOOLS/zipalign" -f 4 out/unaligned.apk out/aligned.apk
+if "$TOOLS/zipalign" -c -v 4 out/aligned.apk | grep -q 'resources.arsc (OK - compressed)'; then
+    echo "resources.arsc is deflated; Android will not install this package." >&2
+    exit 1
+fi
 
 # Sign.
 if [ ! -f "$KEYSTORE" ]; then
