@@ -34,7 +34,7 @@ mkdir -p out/gen out/classes out/jars ../dist
 for name in api provider aidl shared; do
     aar="out/jars/$name-13.1.5.aar"
     if [ ! -f "$aar" ]; then
-        curl -fsSL -o "$aar.part" \
+        curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o "$aar.part" \
             "https://repo.maven.apache.org/maven2/dev/rikka/shizuku/$name/13.1.5/$name-13.1.5.aar"
         mv "$aar.part" "$aar"
     fi
