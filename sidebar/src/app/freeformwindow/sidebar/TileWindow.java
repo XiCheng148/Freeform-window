@@ -111,7 +111,11 @@ final class TileWindow {
             @Override public void onSurfaceTextureAvailable(SurfaceTexture texture, int w, int h) {
                 startDisplay(texture);
             }
-            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {}
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {
+                // TextureView 換大小時會把緩衝區重設成視圖大小；顯示仍是主窗尺寸，
+                // 不改回來的話側槽只畫得出左上角。改回顯示尺寸，由 TextureView 縮放到格子裡。
+                if (bufferW > 0 && bufferH > 0) texture.setDefaultBufferSize(bufferW, bufferH);
+            }
             @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
                 releaseDisplay();
                 return true;
