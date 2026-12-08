@@ -1,6 +1,6 @@
 # Freeform window（平铺分支）
 
-这是 [YuNaiAFK/Freeform-window](https://github.com/YuNaiAFK/Freeform-window) 的个人分支，从「悬浮小窗」改成**一个正常的全屏应用**：顶栏 + 一个主窗 + 右侧三个常驻槽位，窗口永不重叠。
+这是 [YuNaiAFK/Freeform-window](https://github.com/YuNaiAFK/Freeform-window) 的个人分支，从「悬浮小窗」改成**一个正常的全屏应用**：顶栏 + 一个主窗 + 右侧三个常驻槽位。每个窗口都按手机屏幕的宽高比显示，顶栏占剩下的高度，窗口永不重叠。
 
 - **顶栏**：关闭（关掉选中的窗）、互换（选中侧槽时才可用，与主窗换位）、最近用过的 App、`+` 打开 App 列表、`⚙` 设置。
 - 点一下窗口即选中（描边高亮）；窗口本身没有标题栏和按钮。

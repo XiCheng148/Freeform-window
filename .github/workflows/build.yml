@@ -33,8 +33,10 @@ jobs:
           mkdir -p out/test
           javac -encoding UTF-8 -d out/test \
             src/app/freeformwindow/sidebar/SlotLayout.java \
-            tests/app/freeformwindow/sidebar/SlotLayoutTest.java
+            tests/app/freeformwindow/sidebar/SlotLayoutTest.java \
+            tests/app/freeformwindow/sidebar/PhoneLayoutTest.java
           java -cp out/test app.freeformwindow.sidebar.SlotLayoutTest
+          java -cp out/test app.freeformwindow.sidebar.PhoneLayoutTest
 
       - name: Use the signing key from the secrets
         env:

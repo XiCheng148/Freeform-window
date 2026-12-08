@@ -34,4 +34,41 @@ final class SlotLayout {
         int slotBottom = index == slots - 1 ? bottom : Math.min(bottom, slotTop + each);
         return new int[]{mainRight + gap, slotTop, right, slotBottom};
     }
+
+    /**
+     * Every window shaped like the phone itself: {@code ratio} is the screen's height / width.
+     * The main window is exactly as tall as the {@code slots} stacked beside it. The grid is as
+     * wide as {@code width} allows but no taller than {@code maxHeight}, centred horizontally and
+     * starting at 0. Returns the main window first, then the slots from top to bottom, each as
+     * {left, top, right, bottom}.
+     */
+    static int[][] phone(int width, int maxHeight, int slots, int gap, double ratio) {
+        width = Math.max(1, width);
+        maxHeight = Math.max(1, maxHeight);
+        slots = Math.max(1, slots);
+        if (!(ratio > 0)) ratio = 2;
+        // main * ratio = slots * side * ratio + (slots - 1) * gap, main + gap + side = width
+        double side = (width - gap - (slots - 1) * gap / ratio) / (slots + 1);
+        double main = width - gap - side;
+        double height = main * ratio;
+        if (height > maxHeight) {
+            height = maxHeight;
+            main = height / ratio;
+            side = (height - (slots - 1) * gap) / (slots * ratio);
+        }
+        int h = Math.max(1, (int) Math.floor(height));
+        int mainW = Math.max(1, (int) Math.round(main));
+        int sideW = Math.max(1, (int) Math.round(side));
+        int left = Math.max(0, (width - (mainW + gap + sideW)) / 2);
+        int[][] out = new int[slots + 1][];
+        out[0] = new int[]{left, 0, Math.min(width, left + mainW), h};
+        int sideLeft = left + mainW + gap;
+        int each = Math.max(1, (h - gap * (slots - 1)) / slots);
+        for (int i = 0; i < slots; i++) {
+            int top = i * (each + gap);
+            int bottom = i == slots - 1 ? h : Math.min(h, top + each);
+            out[i + 1] = new int[]{Math.min(width - 1, sideLeft), top, Math.min(width, sideLeft + sideW), bottom};
+        }
+        return out;
+    }
 }

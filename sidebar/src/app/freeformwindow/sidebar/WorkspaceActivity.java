@@ -22,6 +22,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -47,6 +48,10 @@ public final class WorkspaceActivity extends Activity {
     private static final int SURFACE = 0xff1a2130;
     private static final int TEXT = 0xffedf2ff;
     private static final int MARK = 0x33b6cbff;
+    /** The top bar never gets shorter than this; it takes whatever height the tiles leave. */
+    private static final int MIN_BAR_DP = 56;
+    /** From this height on, the recent apps get a row of their own below the buttons. */
+    private static final int TWO_ROW_BAR_DP = 130;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     /** Index 0 is the main window, 1 to 3 the slots from top to bottom. */
@@ -55,7 +60,13 @@ public final class WorkspaceActivity extends Activity {
     private final Set<Integer> watched = new LinkedHashSet<>();
     private final Runnable checkPhysical = this::checkPhysical;
     private SharedPreferences prefs;
-    private FrameLayout tiles, pickerLayer;
+    private FrameLayout tiles, pickerLayer, inlineRow, appRow;
+    private LinearLayout column, controls;
+    private HorizontalScrollView scroll;
+    private View divider;
+    private boolean twoRows;
+    /** Main window and slots inside {@link #tiles}, all shaped like the phone's screen. */
+    private int[][] grid;
     private TextView closeButton, swapButton, selectedLabel;
     private LinearLayout candidates;
     private AppPicker picker;
@@ -155,18 +166,17 @@ public final class WorkspaceActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BACKGROUND);
-        LinearLayout column = new LinearLayout(this);
+        column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.addView(createBar(), new LinearLayout.LayoutParams(-1, dp(56)));
+        column.addView(createBar(), new LinearLayout.LayoutParams(-1, 0, 1));
         tiles = new FrameLayout(this);
         for (int i = 0; i < CELLS; i++) {
             blanks[i] = blank(i);
             tiles.addView(blanks[i]);
         }
-        tiles.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (r - l != or - ol || b - t != ob - ot) tiles.post(this::relayout);
-        });
-        column.addView(tiles, new LinearLayout.LayoutParams(-1, 0, 1));
+        column.addView(tiles, new LinearLayout.LayoutParams(-1, dp(1)));
+        // 窗口高度由手機螢幕比例決定，頂欄吃掉剩下的空間；旋轉或內距改變時重算。
+        column.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> column.post(this::fitTiles));
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
         pickerLayer = createPicker();
         root.addView(pickerLayer, new FrameLayout.LayoutParams(-1, -1));
@@ -201,35 +211,54 @@ public final class WorkspaceActivity extends Activity {
 
     private View createBar() {
         LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.VERTICAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
         closeButton = barButton("×", R.string.ui_close_window, () -> { if (selected != null) selected.close(); });
-        bar.addView(closeButton, new LinearLayout.LayoutParams(dp(44), -1));
+        controls.addView(closeButton, new LinearLayout.LayoutParams(dp(44), -1));
         swapButton = barButton("⇄", R.string.ui_swap_with_main_window, this::swapSelected);
-        bar.addView(swapButton, new LinearLayout.LayoutParams(dp(44), -1));
+        controls.addView(swapButton, new LinearLayout.LayoutParams(dp(44), -1));
         selectedLabel = new TextView(this);
         selectedLabel.setTextColor(0xffd0d6e4);
         selectedLabel.setTextSize(13);
         selectedLabel.setSingleLine();
         selectedLabel.setEllipsize(TextUtils.TruncateAt.END);
-        selectedLabel.setMaxWidth(dp(96));
         selectedLabel.setPadding(dp(4), 0, dp(8), 0);
-        bar.addView(selectedLabel, new LinearLayout.LayoutParams(-2, -2));
-        View divider = new View(this);
+        controls.addView(selectedLabel, new LinearLayout.LayoutParams(-2, -2));
+        divider = new View(this);
         divider.setBackgroundColor(0x33ffffff);
-        bar.addView(divider, new LinearLayout.LayoutParams(dp(1), dp(24)));
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        controls.addView(divider, new LinearLayout.LayoutParams(dp(1), dp(24)));
+        inlineRow = new FrameLayout(this);
+        controls.addView(inlineRow, new LinearLayout.LayoutParams(0, -1, 1));
+        controls.addView(barButton("+", R.string.ui_open_app_list, () -> openPicker(-1)),
+                new LinearLayout.LayoutParams(dp(44), -1));
+        controls.addView(barButton("⚙", R.string.ui_settings,
+                () -> startActivity(new Intent(this, MainActivity.class))),
+                new LinearLayout.LayoutParams(dp(44), -1));
+        bar.addView(controls, new LinearLayout.LayoutParams(-1, dp(MIN_BAR_DP)));
+        appRow = new FrameLayout(this);
+        bar.addView(appRow, new LinearLayout.LayoutParams(-1, 0, 1));
+        scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         candidates = new LinearLayout(this);
         candidates.setGravity(Gravity.CENTER_VERTICAL);
         candidates.setPadding(dp(6), 0, dp(6), 0);
         scroll.addView(candidates, new FrameLayout.LayoutParams(-2, -1));
-        bar.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
-        bar.addView(barButton("+", R.string.ui_open_app_list, () -> openPicker(-1)),
-                new LinearLayout.LayoutParams(dp(44), -1));
-        bar.addView(barButton("⚙", R.string.ui_settings,
-                () -> startActivity(new Intent(this, MainActivity.class))),
-                new LinearLayout.LayoutParams(dp(44), -1));
+        arrangeBar(false);
         return bar;
+    }
+
+    /** One row while the bar is short; with room to spare the recent apps get their own row. */
+    private void arrangeBar(boolean two) {
+        if (scroll.getParent() != null && two == twoRows) return;
+        twoRows = two;
+        if (scroll.getParent() != null) ((ViewGroup) scroll.getParent()).removeView(scroll);
+        (two ? appRow : inlineRow).addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        appRow.setVisibility(two ? View.VISIBLE : View.GONE);
+        divider.setVisibility(two ? View.GONE : View.VISIBLE);
+        selectedLabel.setMaxWidth(dp(two ? 220 : 96));
+        refreshCandidates();
     }
 
     private TextView barButton(String glyph, int description, Runnable action) {
@@ -280,24 +309,50 @@ public final class WorkspaceActivity extends Activity {
             } catch (PackageManager.NameNotFoundException ex) {
                 continue;
             }
-            ImageView view = new ImageView(this);
-            view.setImageDrawable(icon);
-            view.setPadding(dp(5), dp(5), dp(5), dp(5));
-            view.setContentDescription(label);
-            if (cellOf(pkg) >= 0) {
-                GradientDrawable mark = new GradientDrawable();
-                mark.setColor(MARK);
-                mark.setCornerRadius(dp(10));
-                view.setBackground(mark);
-            }
             String flat = component.flattenToString();
-            view.setOnClickListener(v -> launch(flat, -1));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(42), dp(42));
-            params.leftMargin = dp(2);
-            params.rightMargin = dp(2);
-            candidates.addView(view, params);
+            View item = candidate(icon, label, cellOf(pkg) >= 0);
+            item.setOnClickListener(v -> launch(flat, -1));
+            candidates.addView(item);
             shown++;
         }
+    }
+
+    /** A recent app: just the icon in one row, icon and name when it has a row of its own. */
+    private View candidate(Drawable icon, CharSequence label, boolean open) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setContentDescription(label);
+        if (open) {
+            GradientDrawable mark = new GradientDrawable();
+            mark.setColor(MARK);
+            mark.setCornerRadius(dp(10));
+            item.setBackground(mark);
+        }
+        ImageView image = new ImageView(this);
+        image.setImageDrawable(icon);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int size = dp(twoRows ? 46 : 32);
+        item.addView(image, new LinearLayout.LayoutParams(size, size));
+        if (twoRows) {
+            TextView name = new TextView(this);
+            name.setText(label);
+            name.setTextSize(11);
+            name.setTextColor(0xffd0d6e4);
+            name.setSingleLine();
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setGravity(Gravity.CENTER);
+            name.setPadding(0, dp(4), 0, 0);
+            item.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        }
+        int pad = dp(twoRows ? 6 : 5);
+        item.setPadding(pad, pad, pad, pad);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                dp(twoRows ? 68 : 42), twoRows ? -2 : dp(42));
+        params.leftMargin = dp(2);
+        params.rightMargin = dp(2);
+        item.setLayoutParams(params);
+        return item;
     }
 
     // ---- App picker ----
@@ -461,13 +516,48 @@ public final class WorkspaceActivity extends Activity {
         refreshCandidates();
     }
 
+    /** Sizes the tiles so every window has the phone's shape; the top bar takes the rest. */
+    private void fitTiles() {
+        if (destroyed || column == null) return;
+        int width = column.getWidth() - column.getPaddingLeft() - column.getPaddingRight();
+        int height = column.getHeight() - column.getPaddingTop() - column.getPaddingBottom();
+        if (width <= 0 || height <= 0) return;
+        int[][] next = SlotLayout.phone(width, Math.max(dp(120), height - dp(MIN_BAR_DP)),
+                CELLS - 1, dp(6), phoneRatio());
+        int want = next[0][3];
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) tiles.getLayoutParams();
+        if (params.height != want) {
+            params.height = want;
+            tiles.setLayoutParams(params);
+        }
+        arrangeBar(height - want >= dp(TWO_ROW_BAR_DP));
+        if (!java.util.Arrays.deepEquals(next, grid)) {
+            grid = next;
+            relayout();
+        }
+    }
+
+    /** Height / width of the whole screen: the shape apps have when they run on the phone itself. */
+    private double phoneRatio() {
+        int w, h;
+        if (Build.VERSION.SDK_INT >= 30) {
+            Rect bounds = getWindowManager().getMaximumWindowMetrics().getBounds();
+            w = bounds.width();
+            h = bounds.height();
+        } else {
+            android.graphics.Point size = new android.graphics.Point();
+            getWindowManager().getDefaultDisplay().getRealSize(size);
+            w = size.x;
+            h = size.y;
+        }
+        return w > 0 && h > 0 ? (double) h / w : 2.0;
+    }
+
     /** Every cell keeps its place; empty ones show a + to open an app there. */
     private void relayout() {
-        int width = tiles.getWidth(), height = tiles.getHeight();
-        if (width <= 0 || height <= 0) return;
+        if (grid == null) return;
         for (int i = 0; i < CELLS; i++) {
-            int[] b = SlotLayout.window(0, 0, width, height, CELLS, i, dp(6), dp(104));
-            Rect bounds = new Rect(b[0], b[1], b[2], b[3]);
+            Rect bounds = new Rect(grid[i][0], grid[i][1], grid[i][2], grid[i][3]);
             FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(bounds.width(), bounds.height());
             params.leftMargin = bounds.left;
             params.topMargin = bounds.top;
