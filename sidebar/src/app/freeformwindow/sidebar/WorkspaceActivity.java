@@ -153,6 +153,9 @@ public final class WorkspaceActivity extends Activity {
         @Override public void dismissed(TileWindow window) { removeTile(window); }
         @Override public void error(String message) { note(message); }
         @Override public Rect area() { return new Rect(0, 0, tiles.getWidth(), tiles.getHeight()); }
+        @Override public Rect mainCell() {
+            return grid == null ? null : new Rect(grid[0][0], grid[0][1], grid[0][2], grid[0][3]);
+        }
     };
 
     @Override protected void onCreate(Bundle state) {

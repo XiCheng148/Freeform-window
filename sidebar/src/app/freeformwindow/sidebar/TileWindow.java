@@ -38,6 +38,8 @@ final class TileWindow {
         void error(String message);
         /** The area all tiles share, in the coordinates {@link #place} uses. */
         Rect area();
+        /** The main window's bounds: every tile's display keeps this size, wherever the tile is. */
+        Rect mainCell();
     }
 
     final String component, packageName;
@@ -274,13 +276,21 @@ final class TileWindow {
     }
 
     private boolean turned() { return rotation() != 0; }
-    private int displayWidth() { return turned() ? frame.height() : frame.width(); }
-    private int displayHeight() { return turned() ? frame.width() : frame.height(); }
+    // 顯示固定用主窗的大小；換位置只縮放畫面，不改顯示尺寸，App 不會收到設定變更而卡頓。
+    private int displayWidth() { Rect b = base(); return turned() ? b.height() : b.width(); }
+    private int displayHeight() { Rect b = base(); return turned() ? b.width() : b.height(); }
+    private int viewWidth() { return turned() ? frame.height() : frame.width(); }
+    private int viewHeight() { return turned() ? frame.width() : frame.height(); }
+
+    private Rect base() {
+        Rect b = host.mainCell();
+        return b == null || b.isEmpty() ? frame : b;
+    }
 
     /** The view is as large as the display; turned around its centre it exactly covers the cell. */
     private void fitContent() {
         if (frame.isEmpty()) return;
-        content.setLayoutParams(new FrameLayout.LayoutParams(displayWidth(), displayHeight(), Gravity.CENTER));
+        content.setLayoutParams(new FrameLayout.LayoutParams(viewWidth(), viewHeight(), Gravity.CENTER));
         content.setRotation(rotation());
     }
 
