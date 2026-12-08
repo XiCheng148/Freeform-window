@@ -72,7 +72,7 @@ public final class WorkspaceActivity extends Activity {
     private AppPicker picker;
     private TileWindow selected;
     private int pickTarget = -1;
-    private boolean bound, busy, destroyed, orientationNoted;
+    private boolean bound, busy, destroyed;
     private Request pending;
     private ILauncher launcher;
     private Shizuku.UserServiceArgs args;
@@ -161,7 +161,7 @@ public final class WorkspaceActivity extends Activity {
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
         args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-                .processNameSuffix("window").daemon(false).version(23);
+                .processNameSuffix("window").daemon(false).version(24);
         Shizuku.addBinderDeadListener(serviceDead);
 
         FrameLayout root = new FrameLayout(this);
@@ -202,9 +202,21 @@ public final class WorkspaceActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (pickerLayer.getVisibility() == View.VISIBLE) closePicker();
-        // 工作區留在背景，小窗裡的 App 不會被收掉。
-        else moveTaskToBack(true);
+        if (pickerLayer.getVisibility() == View.VISIBLE) {
+            closePicker();
+            return;
+        }
+        // 返回鍵交給選中的窗口（沒選就給主窗）；App 退到底時這一格會自動關掉。
+        TileWindow target = selected != null ? selected : cells[0];
+        ILauncher remote = launcher;
+        if (target != null && target.id() > 0 && remote != null) {
+            try {
+                remote.keyVirtual(target.id(), android.view.KeyEvent.KEYCODE_BACK);
+                return;
+            } catch (RemoteException ignored) {}
+        }
+        // 沒有開著的窗口：工作區退到背景。
+        moveTaskToBack(true);
     }
 
     // ---- Top bar ----
@@ -686,29 +698,13 @@ public final class WorkspaceActivity extends Activity {
         ArrayList<Integer> requests = new ArrayList<>(watched);
         worker.execute(() -> {
             ArrayList<Integer> handedOff = new ArrayList<>();
-            java.util.HashMap<Integer, Integer> orientations = new java.util.HashMap<>();
             for (int request : requests) {
-                try {
-                    if (remote.shouldCloseForPhysicalLaunch(request)) handedOff.add(request);
-                    else orientations.put(request, remote.requestedOrientation(request));
-                }
+                try { if (remote.shouldCloseForPhysicalLaunch(request)) handedOff.add(request); }
                 catch (RemoteException ignored) { break; }
             }
             main.post(() -> {
                 if (destroyed || launcher != remote) return;
                 for (int request : handedOff) closeTile(request);
-                // App 執行中要求橫屏或直屏時，把它的顯示轉過來。
-                for (java.util.Map.Entry<Integer, Integer> entry : orientations.entrySet()) {
-                    if (entry.getValue() == WindowLauncher.ORIENTATION_UNSUPPORTED) {
-                        if (!orientationNoted) {
-                            orientationNoted = true;
-                            note(getString(R.string.ui_orientation_detection_unavailable));
-                        }
-                        continue;
-                    }
-                    TileWindow tile = findTile(entry.getKey());
-                    if (tile != null) tile.requestOrientation(entry.getValue());
-                }
                 main.removeCallbacks(checkPhysical);
                 if (!watched.isEmpty()) main.postDelayed(checkPhysical, 300);
             });

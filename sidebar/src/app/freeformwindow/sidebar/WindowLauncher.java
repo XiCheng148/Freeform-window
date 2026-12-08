@@ -27,6 +27,8 @@ public final class WindowLauncher extends ILauncher.Stub {
     static final String PRIVATE_DISPLAY_NAME = "Freeform window private display";
     // DisplayManager 的系統旗標：移除虛擬顯示時，不把它的工作移到主螢幕。
     private static final int DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
+    // 隱藏旗標：App 要求橫屏時，系統直接旋轉這塊顯示，畫面轉 90° 畫進原本的 Surface。
+    private static final int ROTATES_WITH_CONTENT = 1 << 7;
     private static final int TRUSTED_DISPLAY = 1 << 10;
     private static final int OWN_FOCUS = 1 << 14;
     private static final int FLOATING_LAUNCH_FLAGS =
@@ -45,6 +47,7 @@ public final class WindowLauncher extends ILauncher.Stub {
         Tasks tasks;
         MainWindowHandoff handoff;
         int taskId;
+        int width, height, missing;
         boolean watcherErrorLogged;
 
         Session(Surface output) { this.output = output; }
@@ -105,7 +108,8 @@ public final class WindowLauncher extends ILauncher.Stub {
                     .setComponent(component).setFlags(FLOATING_LAUNCH_FLAGS);
             int existing = tasks.reusableTask(component.getPackageName());
             DisplayManager manager = ownerContext.getSystemService(DisplayManager.class);
-            int displayFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY | DESTROY_CONTENT_ON_REMOVAL;
+            int displayFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY | DESTROY_CONTENT_ON_REMOVAL
+                    | ROTATES_WITH_CONTENT;
             // 未受信任的顯示可能把系統權限對話框與整個工作一起移回主畫面。
             if (Build.VERSION.SDK_INT >= 31 && ownerContext.checkPermission(
                     "android.permission.ADD_TRUSTED_DISPLAY", Process.myPid(), Process.myUid())
@@ -119,6 +123,8 @@ public final class WindowLauncher extends ILauncher.Stub {
             int displayId = session.display.getDisplay().getDisplayId();
             if (displayId <= 0) return "res:ui_no_independent_display_was_created";
             session.displayId = displayId;
+            session.width = width;
+            session.height = height;
             if (Build.VERSION.SDK_INT >= 29 && !ownerContext.getSystemService(ActivityManager.class)
                     .isActivityStartAllowedOnDisplay(ownerContext, displayId, intent)) {
                 return "res:ui_the_system_does_not_allow_this_app_on_an_independent_display";
@@ -173,6 +179,16 @@ public final class WindowLauncher extends ILauncher.Stub {
         if (session == null) return false;
         long identity = Binder.clearCallingIdentity();
         try {
+            // App 按返回退到底、或被移到背景：顯示上已沒有可見的工作，連續三次就關掉這一格。
+            boolean shown = false;
+            for (TaskInfo task : session.tasks.onDisplay(session.displayId)) {
+                if (session.tasks.displayId.getInt(task) == session.displayId && session.tasks.visible(task)) {
+                    shown = true;
+                    break;
+                }
+            }
+            session.missing = shown ? 0 : session.missing + 1;
+            if (session.missing >= 3) return true;
             TaskInfo focused = null;
             boolean moved = false;
             for (TaskInfo task : session.tasks.physicalTasks()) {
@@ -218,7 +234,11 @@ public final class WindowLauncher extends ILauncher.Stub {
         Session session = authorizedSession(request);
         if (session == null || session.display == null || !validSize(width, height, dpi)) return;
         long identity = Binder.clearCallingIdentity();
-        try { session.display.resize(width, height, dpi); }
+        try {
+            session.display.resize(width, height, dpi);
+            session.width = width;
+            session.height = height;
+        }
         catch (RuntimeException ex) { Log.w("FreeformWindow", "Could not resize private display", ex); }
         finally { Binder.restoreCallingIdentity(identity); }
     }
@@ -239,19 +259,18 @@ public final class WindowLauncher extends ILauncher.Stub {
         Session session = authorizedSession(request);
         if (session == null || !Float.isFinite(x) || !Float.isFinite(y) ||
                 (action != 0 && action != 1 && action != 2 && action != 3)) return;
-        android.view.MotionEvent event = android.view.MotionEvent.obtain(down, time, action, x, y, 0);
+        // 顯示隨內容旋轉後，注入的座標要用旋轉後的邏輯座標；Surface 上的座標仍是原方向。
+        int rotation = Surface.ROTATION_0;
+        try { if (session.display != null) rotation = session.display.getDisplay().getRotation(); }
+        catch (RuntimeException ignored) {}
+        float w = session.width, h = session.height, lx = x, ly = y;
+        if (rotation == Surface.ROTATION_90) { lx = y; ly = w - x; }
+        else if (rotation == Surface.ROTATION_180) { lx = w - x; ly = h - y; }
+        else if (rotation == Surface.ROTATION_270) { lx = h - y; ly = x; }
+        android.view.MotionEvent event = android.view.MotionEvent.obtain(down, time, action, lx, ly, 0);
         long identity = Binder.clearCallingIdentity();
         try {
-            if (inputService == null) {
-                Class<?> manager;
-                try { manager = Class.forName("android.hardware.input.InputManagerGlobal"); }
-                catch (ClassNotFoundException ex) { manager = Class.forName("android.hardware.input.InputManager"); }
-                Method method = manager.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
-                Method displaySetter = android.view.MotionEvent.class.getMethod("setDisplayId", int.class);
-                inputService = manager.getMethod("getInstance").invoke(null);
-                inject = method;
-                setDisplay = displaySetter;
-            }
+            ensureInput();
             event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
             setDisplay.invoke(event, session.displayId);
             inject.invoke(inputService, event, 0);
@@ -261,6 +280,40 @@ public final class WindowLauncher extends ILauncher.Stub {
             event.recycle();
             Binder.restoreCallingIdentity(identity);
         }
+    }
+
+    /** Sends a key, such as Back, to the app in the window. */
+    @Override public synchronized void keyVirtual(int request, int keyCode) {
+        Session session = authorizedSession(request);
+        if (session == null || keyCode != android.view.KeyEvent.KEYCODE_BACK) return;
+        long identity = Binder.clearCallingIdentity();
+        try {
+            ensureInput();
+            long now = android.os.SystemClock.uptimeMillis();
+            for (int action : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+                android.view.KeyEvent event = new android.view.KeyEvent(now, now, action, keyCode, 0, 0,
+                        android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, android.view.InputDevice.SOURCE_KEYBOARD);
+                setDisplay.invoke(event, session.displayId);
+                inject.invoke(inputService, event, 0);
+            }
+        } catch (Exception ex) {
+            Log.w("FreeformWindow", "Virtual key could not be sent", ex);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private void ensureInput() throws Exception {
+        if (inputService != null) return;
+        Class<?> manager;
+        try { manager = Class.forName("android.hardware.input.InputManagerGlobal"); }
+        catch (ClassNotFoundException ex) { manager = Class.forName("android.hardware.input.InputManager"); }
+        Method method = manager.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+        // InputEvent 的方法，觸控和按鍵事件都能用。
+        Method displaySetter = android.view.InputEvent.class.getMethod("setDisplayId", int.class);
+        inputService = manager.getMethod("getInstance").invoke(null);
+        inject = method;
+        setDisplay = displaySetter;
     }
 
     private static boolean validSize(int width, int height, int dpi) {
@@ -287,6 +340,8 @@ public final class WindowLauncher extends ILauncher.Stub {
         private final java.lang.reflect.Field topInfo = optional("topActivityInfo");
 
         Tasks() throws Exception {}
+
+        boolean visible(TaskInfo task) throws IllegalAccessException { return visible.getBoolean(task); }
 
         private static java.lang.reflect.Field optional(String name) {
             try { return TaskInfo.class.getField(name); }

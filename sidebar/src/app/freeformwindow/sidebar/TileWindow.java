@@ -252,17 +252,6 @@ final class TileWindow {
         return Math.max(size.x, size.y);
     }
 
-    /** Turns the app's display when it asks for the other orientation than its cell has. */
-    void requestOrientation(int orientation) {
-        if (orientation < ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED || orientation == want) return;
-        int before = rotation();
-        want = orientation;
-        if (closed || rotation() == before) return;
-        cancelTouch();
-        fitContent();
-        settleDisplay();
-    }
-
     /** How far the content is turned clockwise so the app's orientation fits the cell. */
     private int rotation() {
         boolean portraitCell = frame.height() >= frame.width();

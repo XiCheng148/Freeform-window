@@ -9,5 +9,6 @@ interface ILauncher {
     oneway void resizeVirtual(int request, int width, int height, int dpi) = 8;
     boolean shouldCloseForPhysicalLaunch(int request) = 9;
     int requestedOrientation(int request) = 11;
+    oneway void keyVirtual(int request, int keyCode) = 12;
     void destroy() = 16777114;
 }
