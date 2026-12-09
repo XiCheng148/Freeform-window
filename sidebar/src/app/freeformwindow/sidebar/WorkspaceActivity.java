@@ -44,6 +44,8 @@ import rikka.shizuku.Shizuku;
 public final class WorkspaceActivity extends Activity {
     private static final int CELLS = WindowLauncher.MAX_WINDOWS;
     private static final int CANDIDATES = 8;
+    /** How often the windows are checked while the workspace is on screen. */
+    private static final int CHECK_MS = 1000;
     private static final int BACKGROUND = 0xff141923;
     private static final int SURFACE = 0xff1a2130;
     private static final int TEXT = 0xffedf2ff;
@@ -72,7 +74,7 @@ public final class WorkspaceActivity extends Activity {
     private AppPicker picker;
     private TileWindow selected;
     private int pickTarget = -1;
-    private boolean bound, busy, destroyed;
+    private boolean bound, busy, destroyed, foreground;
     private Request pending;
     private ILauncher launcher;
     private Shizuku.UserServiceArgs args;
@@ -164,7 +166,7 @@ public final class WorkspaceActivity extends Activity {
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
         args = new Shizuku.UserServiceArgs(new ComponentName(this, WindowLauncher.class))
-                .processNameSuffix("window").daemon(false).version(24);
+                .processNameSuffix("window").daemon(false).version(25);
         Shizuku.addBinderDeadListener(serviceDead);
 
         FrameLayout root = new FrameLayout(this);
@@ -202,6 +204,35 @@ public final class WorkspaceActivity extends Activity {
         super.onResume();
         refreshCandidates();
         refreshBar();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        foreground = true;
+        setPaused(false);
+        main.removeCallbacks(checkPhysical);
+        if (!watched.isEmpty()) main.post(checkPhysical);
+    }
+
+    @Override protected void onStop() {
+        // 工作區看不見了：熄掉所有窗口的顯示，也停掉背景檢查，省電。窗口不會被關掉。
+        foreground = false;
+        main.removeCallbacks(checkPhysical);
+        setPaused(true);
+        super.onStop();
+    }
+
+    /** Runs on the worker so it stays in order with the window checks. */
+    private void setPaused(boolean paused) {
+        ILauncher remote = launcher;
+        if (remote == null || destroyed || watched.isEmpty()) return;
+        ArrayList<Integer> requests = new ArrayList<>(watched);
+        worker.execute(() -> {
+            for (int request : requests) {
+                try { remote.pauseVirtual(request, paused); }
+                catch (RemoteException ignored) { break; }
+            }
+        });
     }
 
     @Override public void onBackPressed() {
@@ -680,6 +711,8 @@ public final class WorkspaceActivity extends Activity {
                         main.removeCallbacks(checkPhysical);
                         main.post(checkPhysical);
                     }
+                    // 開到一半工作區就退到背景了：這個窗口也一起熄掉。
+                    if (!foreground) setPaused(true);
                 } else {
                     tile.close();
                     note(launchFeedback(feedback));
@@ -697,7 +730,7 @@ public final class WorkspaceActivity extends Activity {
     /** Closes a tile when its app is switched to the physical display. */
     private void checkPhysical() {
         ILauncher remote = launcher;
-        if (destroyed || watched.isEmpty() || remote == null) return;
+        if (destroyed || !foreground || watched.isEmpty() || remote == null) return;
         ArrayList<Integer> requests = new ArrayList<>(watched);
         worker.execute(() -> {
             ArrayList<Integer> handedOff = new ArrayList<>();
@@ -709,7 +742,7 @@ public final class WorkspaceActivity extends Activity {
                 if (destroyed || launcher != remote) return;
                 for (int request : handedOff) closeTile(request);
                 main.removeCallbacks(checkPhysical);
-                if (!watched.isEmpty()) main.postDelayed(checkPhysical, 300);
+                if (foreground && !watched.isEmpty()) main.postDelayed(checkPhysical, CHECK_MS);
             });
         });
     }

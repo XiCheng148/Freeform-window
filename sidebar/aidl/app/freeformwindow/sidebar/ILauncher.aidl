@@ -10,5 +10,6 @@ interface ILauncher {
     boolean shouldCloseForPhysicalLaunch(int request) = 9;
     int requestedOrientation(int request) = 11;
     oneway void keyVirtual(int request, int keyCode) = 12;
+    void pauseVirtual(int request, boolean paused) = 13;
     void destroy() = 16777114;
 }

@@ -48,6 +48,7 @@ public final class WindowLauncher extends ILauncher.Stub {
         MainWindowHandoff handoff;
         int taskId;
         int width, height, missing;
+        boolean paused;
         boolean watcherErrorLogged;
 
         Session(Surface output) { this.output = output; }
@@ -180,6 +181,8 @@ public final class WindowLauncher extends ILauncher.Stub {
         long identity = Binder.clearCallingIdentity();
         try {
             // App 按返回退到底、或被移到背景：顯示上已沒有可見的工作，連續三次就關掉這一格。
+            // 熄屏時工作本來就不可見，不算 App 退到底。
+            if (session.paused) return false;
             boolean shown = false;
             for (TaskInfo task : session.tasks.onDisplay(session.displayId)) {
                 if (session.tasks.displayId.getInt(task) == session.displayId && session.tasks.visible(task)) {
@@ -225,6 +228,25 @@ public final class WindowLauncher extends ILauncher.Stub {
                 Log.w("FreeformWindow", "Could not read the requested orientation", ex);
             }
             return ORIENTATION_UNKNOWN;
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    /** Turns the window's display off while nobody can see the workspace, and back on. */
+    @Override public synchronized void pauseVirtual(int request, boolean paused) {
+        Session session = authorizedSession(request);
+        if (session == null || session.display == null || session.paused == paused) return;
+        if (!paused && (session.output == null || !session.output.isValid())) return;
+        long identity = Binder.clearCallingIdentity();
+        try {
+            // 拿掉顯示的 Surface 等同關掉這塊螢幕：App 像鎖屏一樣暫停，不再渲染或解碼影片。
+            session.display.setSurface(paused ? null : session.output);
+            session.paused = paused;
+            // 重新點亮後多給兩次檢查的時間，讓 App 回到可見狀態，免得被當成退到底而關掉。
+            session.missing = paused ? 0 : -2;
+        } catch (RuntimeException ex) {
+            Log.w("FreeformWindow", "Could not pause or resume the private display", ex);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
